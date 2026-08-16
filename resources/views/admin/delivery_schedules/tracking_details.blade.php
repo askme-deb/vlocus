@@ -118,7 +118,7 @@
 @endsection
 @section('scripts')
 <!-- Load GoMaps -->
-{{-- <script src="https://maps.gomaps.pro/maps/api/js?key=AlzaSyC7RSr791vm_29LJiUOPJO-sLnBZg6qiGl&libraries=places,geometry"></script>
+{{-- <script src="https://gomaps.pro/maps/api/js?key=AlzaSyC7RSr791vm_29LJiUOPJO-sLnBZg6qiGl&libraries=places,geometry"></script>
 
 <script>
     function initMap() {
@@ -157,15 +157,15 @@
     window.onload = initMap;
 </script> --}}
 
-<script src="https://maps.gomaps.pro/maps/api/js?key=AlzaSyC7RSr791vm_29LJiUOPJO-sLnBZg6qiGl&libraries=places,geometry"></script>
+<script src="https://maps.mapthrust.io/maps/api/js?key=AlzaSyC7RSr791vm_29LJiUOPJO-sLnBZg6qiGl&libraries=places,geometry"></script>
 
 <script>
     let map;
     let routeLine;
     let selectedShops = [];
     let shopMarkers = [];
-    let driverLat = {{ $delivery_sender_branch->latitude }};
-    let driverLng = {{ $delivery_sender_branch->longitude }};
+    let driverLat = {{ $delivery_sender_branch->latitude ?? 22.5059365 }};
+    let driverLng = {{ $delivery_sender_branch->longitude ?? 88.3716779 }};
 
     @foreach($delivery_schedule_shops as $item)
     @if($item->status !== 'rejected')
@@ -244,7 +244,7 @@
         };
 
         try {
-            const response = await fetch("https://routes.gomaps.pro/directions/v2:computeRoutes", {
+            const response = await fetch("https://routes.mapthrust.io/directions/v2:computeRoutes", {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
@@ -348,7 +348,11 @@
     }
 
     $(document).ready(function() {
-        initializeMap(); // Always initialize with driver's location
+        try {
+            initializeMap(); // Always initialize with driver's location
+        } catch (e) {
+            console.error('initializeMap failed, continuing without the map:', e);
+        }
 
         drawMultiStopRoute();
 
