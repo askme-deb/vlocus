@@ -567,8 +567,8 @@ div#search-container {
 
                                 // }
                                 $driver_vehicle = $current_active_delivery?->vehicle; // use null-safe operator
-                                $driver_lat = $driver->driver->latitude ?? $driver->driver?->latestLocation?->latitude;
-                                $driver_lng = $driver->driver->longitude ?? $driver->driver?->latestLocation?->longitude;
+                                $driver_lat = $driver->driver?->latitude ?? $driver->driver?->latestLocation?->latitude;
+                                $driver_lng = $driver->driver?->longitude ?? $driver->driver?->latestLocation?->longitude;
                                 $has_rejected_shop = $current_active_delivery?->deliveryScheduleShops?->contains('status', 'rejected') ?? false;
                                 $is_rejected = $has_rejected_shop || ($current_active_delivery->status ?? '') === 'rejected';
                             @endphp
@@ -582,14 +582,14 @@ div#search-container {
                                  data-vehicle-number="{{ $driver_vehicle->vehicle_number ?? null }}"
                                  data-driver-name="{{ $driver->name }}"
                                  data-driver-phone="{{ $driver->phone }}"
-                                 data-status="{{ $driver->driver->ride_mode == 1 ? 'Online' : 'Offline' }}"
+                                 data-status="{{ $driver->driver?->ride_mode == 1 ? 'Online' : 'Offline' }}"
                                  data-running-status="{{ !empty($driver_vehicle) == 1 ? 'Running' : 'Idle' }}"
                                  data-delivery-status="{{ $is_rejected ? 'rejected' : ($current_active_delivery->status ?? '') }}"
                                  data-last-updated="{{ optional($driver_vehicle?->updated_at)?->diffForHumans() ?? 'N/A' }}">
                                 <div class="d-flex w-100 justify-content-between">
                                     <h6 class="mb-1">{{ $driver_vehicle->name ?? null }}</h6>
                                     <div class="status">
-                                        <span class="dash-lable mb-0 bg-{{ $driver->driver->ride_mode == 1 ? 'success' : 'danger' }} bg-opacity-10 text-{{ $driver->driver->ride_mode == 1 ? 'success' : 'danger' }} rounded-2">{{ $driver->driver->ride_mode == 1 ? 'Online' : 'Offline' }}</span>
+                                        <span class="dash-lable mb-0 bg-{{ $driver->driver?->ride_mode == 1 ? 'success' : 'danger' }} bg-opacity-10 text-{{ $driver->driver?->ride_mode == 1 ? 'success' : 'danger' }} rounded-2">{{ $driver->driver?->ride_mode == 1 ? 'Online' : 'Offline' }}</span>
                                         <span class="dash-lable mb-0 bg-{{ !empty($driver_vehicle) ? 'success' : 'danger' }} bg-opacity-10 text-{{ !empty($driver_vehicle) ? 'success' : 'danger' }} rounded-2">{{ !empty($driver_vehicle) ? 'Running' : 'Idle' }}</span>
                                         @if($is_rejected)
                                             <span class="dash-lable mb-0 bg-danger bg-opacity-10 text-danger rounded-2">Rejected</span>
