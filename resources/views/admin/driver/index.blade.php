@@ -255,7 +255,7 @@ Drivers
                                 <th>Role</th>
                                 <th>Registred Date</th>
                                 <th>Status</th>
-                                @canany(['Driver Edit', 'Driver Delete'])
+                                @canany(['Driver Show', 'Driver Edit', 'Driver Delete'])
                                     <th>Action</th>
                                 @endcanany
                             </tr>
@@ -275,10 +275,15 @@ Drivers
                                     <td>{{ $user->getRoleNames()->first() }}</td>
                                     <td>{{ format_datetime($user->created_at) }}</td>
                                     <td>{!! check_status($user->status) !!}</td>
-                                    @canany(['Driver Edit', 'Driver Delete'])
+                                    @canany(['Driver Show', 'Driver Edit', 'Driver Delete'])
                                     <td>
-                                        {{-- <a href="{{ route('system-user.show', $user->id) }}" class="btn btn-icon btn-sm"
-                                            title="View"><i class="text-info" data-feather="eye"></i></a> --}}
+                                        @can('Driver Show')
+                                            @if (optional($user->driver)->id)
+                                                <a href="{{ route('driver.show', $user->driver->id) }}"
+                                                    class="btn btn-icon btn-sm" title="View"><i class="text-info"
+                                                        data-feather="eye"></i></a>
+                                            @endif
+                                        @endcan
                                         @can('Driver Edit')
                                             <a href="{{ route('driver.edit', $user->id) }}" class="btn btn-icon btn-sm"
                                                 title="Edit"><i class="text-primary" data-feather="edit"></i></a>
