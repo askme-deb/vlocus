@@ -7,6 +7,9 @@
 @php
     $selfView = $selfView ?? false;
     $backRoute = $selfView ? route('dashboard') : route('company.index');
+    $canFilterBranch = $canFilterBranch ?? true;
+    $canFilterUser = $canFilterUser ?? true;
+    $canViewBalance = $canViewBalance ?? true;
 @endphp
 
 @section('content')
@@ -46,83 +49,248 @@
     <!--end breadcrumb-->
 
     <div class="row">
-        <div class="col-lg-4">
-            <div class="card mt-4">
-                <div class="card-header text-center"><span class="fw-bold">{{ $company->name }}</span></div>
-                <div class="card-body text-center">
-                    <p class="text-muted mb-1">Wallet Balance</p>
-                    <h2 class="mb-3">&#8377;{{ number_format((float) $wallet->balance, 2) }}</h2>
-                </div>
-            </div>
-
-            @can('Wallet Management Edit')
+        @if ($canViewBalance)
+            <div class="col-lg-4">
                 <div class="card mt-4">
-                    <div class="card-header text-center"><span class="fw-bold">Top Up Wallet</span></div>
-                    <div class="card-body">
-                        <form class="needs-validation" action="{{ route('company.wallet.topUp', $company->id) }}"
-                            method="post" novalidate>
-                            @csrf
-                            <div class="mb-3">
-                                <label class="form-label">Amount <span class="text-danger">*</span></label>
-                                <input type="number" step="0.01" min="0.01" class="form-control" name="amount"
-                                    value="{{ old('amount') }}" required>
-                            </div>
-                            <div class="mb-3">
-                                <label class="form-label">Note <span class="text-danger">*</span></label>
-                                <input type="text" class="form-control" name="note"
-                                    placeholder="e.g. Manual recharge" value="{{ old('note') }}" required>
-                            </div>
-                            <button type="submit" class="btn btn-grd-primary px-4 text-light w-100">Add Balance</button>
-                        </form>
+                    <div class="card-header text-center"><span class="fw-bold">{{ $company->name }}</span></div>
+                    <div class="card-body text-center">
+                        <p class="text-muted mb-1">Wallet Balance</p>
+                        <h2 class="mb-3">&#8377;{{ number_format((float) $wallet->balance, 2) }}</h2>
                     </div>
                 </div>
-            @endcan
-        </div>
 
-        <div class="col-lg-8">
-            <div class="card mt-4">
-                <div class="card-header text-center"><span class="fw-bold">Transaction History</span></div>
-                <div class="card-body">
-                    <div class="table-responsive">
-                        <table class="table table-bordered align-middle mb-0">
-                            <thead>
-                                <tr>
-                                    <th>Date</th>
-                                    <th>Type</th>
-                                    <th>Amount</th>
-                                    <th>Balance After</th>
-                                    <th>Description</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @forelse ($transactions as $transaction)
-                                    <tr>
-                                        <td>{{ format_datetime($transaction->created_at) }}</td>
-                                        <td>
-                                            @if ($transaction->type === 'credit')
-                                                <span class="badge bg-success text-light">Credit</span>
-                                            @else
-                                                <span class="badge bg-danger text-light">Debit</span>
-                                            @endif
-                                        </td>
-                                        <td>&#8377;{{ number_format((float) $transaction->amount, 2) }}</td>
-                                        <td>&#8377;{{ number_format((float) $transaction->balance_after, 2) }}</td>
-                                        <td>{{ $transaction->description }}</td>
-                                    </tr>
-                                @empty
-                                    <tr>
-                                        <td colspan="5" class="text-center text-muted">No transactions yet.</td>
-                                    </tr>
-                                @endforelse
-                            </tbody>
-                        </table>
+                @can('Wallet Management Edit')
+                    <div class="card mt-4">
+                        <div class="card-header text-center"><span class="fw-bold">Top Up Wallet</span></div>
+                        <div class="card-body">
+                            <form class="needs-validation" action="{{ route('company.wallet.topUp', $company->id) }}"
+                                method="post" novalidate>
+                                @csrf
+                                <div class="mb-3">
+                                    <label class="form-label">Amount <span class="text-danger">*</span></label>
+                                    <input type="number" step="0.01" min="0.01" class="form-control" name="amount"
+                                        value="{{ old('amount') }}" required>
+                                </div>
+                                <div class="mb-3">
+                                    <label class="form-label">Note <span class="text-danger">*</span></label>
+                                    <input type="text" class="form-control" name="note"
+                                        placeholder="e.g. Manual recharge" value="{{ old('note') }}" required>
+                                </div>
+                                <button type="submit" class="btn btn-grd-primary px-4 text-light w-100">Add Balance</button>
+                            </form>
+                        </div>
                     </div>
+                @endcan
+            </div>
+        @endif
 
-                    <div class="mt-3">
-                        {{ $transactions->links() }}
+        {{-- Transaction history (Type/Amount/Balance After/Description) is a
+        Super-Admin-only view -- the company itself only sees its balance
+        plus a filterable, non-financial log of who used which API and when.
+        Branch/Employee see neither the balance nor financial columns, only
+        the non-financial usage log/statement. --}}
+        @unless ($selfView)
+            <div class="col-lg-8">
+                <div class="card mt-4">
+                    <div class="card-header text-center"><span class="fw-bold">Transaction History</span></div>
+                    <div class="card-body">
+                        <div class="table-responsive">
+                            <table class="table table-bordered align-middle mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Date</th>
+                                        <th>Type</th>
+                                        <th>Amount</th>
+                                        <th>Balance After</th>
+                                        <th>Description</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @forelse ($transactions as $transaction)
+                                        <tr>
+                                            <td>{{ format_datetime($transaction->created_at) }}</td>
+                                            <td>
+                                                @if ($transaction->type === 'credit')
+                                                    <span class="badge bg-success text-light">Credit</span>
+                                                @else
+                                                    <span class="badge bg-danger text-light">Debit</span>
+                                                @endif
+                                            </td>
+                                            <td>&#8377;{{ number_format((float) $transaction->amount, 2) }}</td>
+                                            <td>&#8377;{{ number_format((float) $transaction->balance_after, 2) }}</td>
+                                            <td>{{ $transaction->description }}</td>
+                                        </tr>
+                                    @empty
+                                        <tr>
+                                            <td colspan="5" class="text-center text-muted">No transactions yet.</td>
+                                        </tr>
+                                    @endforelse
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="mt-3">
+                            {{ $transactions->links() }}
+                        </div>
+                    </div>
+                </div>
+            </div>
+        @else
+            <div class="{{ $canViewBalance ? 'col-lg-8' : 'col-lg-12' }}">
+                <div class="card mt-4">
+                    <div class="card-header text-center"><span class="fw-bold">API Usage</span></div>
+                    <div class="card-body">
+                        <form method="get" action="{{ route('company.wallet.mine') }}" class="row g-2 mb-3">
+                            @if ($canFilterBranch)
+                                <div class="col-md-3">
+                                    <label class="form-label small text-muted mb-1">Branch</label>
+                                    <select name="branch_user_id" class="form-select form-select-sm">
+                                        <option value="">All Branches</option>
+                                        @foreach ($branches as $branch)
+                                            <option value="{{ $branch->id }}"
+                                                {{ (string) ($filters['branch_user_id'] ?? '') === (string) $branch->id ? 'selected' : '' }}>
+                                                {{ $branch->name }}
+                                            </option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                            @endif
+                            @if ($canFilterUser)
+                                <div class="col-md-3">
+                                    <label class="form-label small text-muted mb-1">User</label>
+                                    <select name="actor_user_id" class="form-select form-select-sm">
+                                        <option value="">All Users</option>
+                                        @foreach ($users as $u)
+                                            <option value="{{ $u->id }}"
+                                                {{ (string) ($filters['actor_user_id'] ?? '') === (string) $u->id ? 'selected' : '' }}>
+                                                {{ $u->name }}
+                                            </option>
+                                        @endforeach
+                                    </select>
+                                </div>
+                            @endif
+                            <div class="col-md-2">
+                                <label class="form-label small text-muted mb-1">API Type</label>
+                                <select name="api_key" class="form-select form-select-sm">
+                                    <option value="">All Types</option>
+                                    @foreach (\App\Models\CompanyApiRate::FILTER_TYPES as $key => $label)
+                                        <option value="{{ $key }}"
+                                            {{ ($filters['api_key'] ?? '') === $key ? 'selected' : '' }}>{{ $label }}</option>
+                                    @endforeach
+                                </select>
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label small text-muted mb-1">From</label>
+                                <input type="date" name="date_from" class="form-control form-control-sm"
+                                    value="{{ $filters['date_from'] ?? '' }}">
+                            </div>
+                            <div class="col-md-2">
+                                <label class="form-label small text-muted mb-1">To</label>
+                                <input type="date" name="date_to" class="form-control form-control-sm"
+                                    value="{{ $filters['date_to'] ?? '' }}">
+                            </div>
+                            <div class="col-12 d-flex gap-2 mt-2">
+                                <button type="submit" class="btn btn-grd-primary btn-sm px-3 text-light">Filter</button>
+                                <a href="{{ route('company.wallet.mine') }}" class="btn btn-outline-secondary btn-sm px-3">Reset</a>
+                            </div>
+                        </form>
+
+                        <div class="table-responsive">
+                            <table class="table table-bordered align-middle mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>Date</th>
+                                        <th>Branch</th>
+                                        <th>User</th>
+                                        <th>API Type</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @forelse ($usage as $entry)
+                                        <tr>
+                                            <td>{{ format_datetime($entry->created_at) }}</td>
+                                            <td>{{ optional($entry->branchUser)->name ?: '—' }}</td>
+                                            <td>{{ optional($entry->actor)->name ?: '—' }}</td>
+                                            <td>{{ \App\Models\CompanyApiRate::FILTER_TYPES[$entry->reference_type] ?? $entry->reference_type }}</td>
+                                        </tr>
+                                    @empty
+                                        <tr>
+                                            <td colspan="4" class="text-center text-muted">No API usage found.</td>
+                                        </tr>
+                                    @endforelse
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="mt-3">
+                            {{ $usage->links() }}
+                        </div>
+                    </div>
+                </div>
+            </div>
+        @endif
+    </div>
+
+    @if ($selfView)
+        <div class="row">
+            <div class="col-12">
+                <div class="card mt-4">
+                    <div class="card-header text-center"><span class="fw-bold">Usage Statement</span></div>
+                    <div class="card-body">
+                        <p class="text-muted small mb-3">
+                            How many verification calls each user has made (respects the Branch/date filters above).
+                        </p>
+                        <div class="table-responsive">
+                            <table class="table table-bordered align-middle mb-0">
+                                <thead>
+                                    <tr>
+                                        <th>User</th>
+                                        @foreach (\App\Models\CompanyApiRate::API_TYPES as $key => $label)
+                                            <th class="text-center">{{ $label }}</th>
+                                        @endforeach
+                                        <th class="text-center">Total</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @php $grandTotal = 0; @endphp
+                                    @forelse ($users as $u)
+                                        @php
+                                            $row = $statement[$u->id] ?? ['counts' => [], 'total' => 0];
+                                            $grandTotal += $row['total'];
+                                        @endphp
+                                        <tr>
+                                            <td>{{ $u->name }}</td>
+                                            @foreach (\App\Models\CompanyApiRate::API_TYPES as $key => $label)
+                                                <td class="text-center">{{ $row['counts'][$key] ?? 0 }}</td>
+                                            @endforeach
+                                            <td class="text-center fw-semibold">{{ $row['total'] }}</td>
+                                        </tr>
+                                    @empty
+                                        <tr>
+                                            <td colspan="{{ count(\App\Models\CompanyApiRate::API_TYPES) + 2 }}"
+                                                class="text-center text-muted">No users found.</td>
+                                        </tr>
+                                    @endforelse
+                                </tbody>
+                                @if ($users->isNotEmpty())
+                                    <tfoot>
+                                        <tr class="fw-bold">
+                                            <td>Total</td>
+                                            @foreach (\App\Models\CompanyApiRate::API_TYPES as $key => $label)
+                                                @php
+                                                    $colTotal = collect($statement)->sum(fn ($s) => $s['counts'][$key] ?? 0);
+                                                @endphp
+                                                <td class="text-center">{{ $colTotal }}</td>
+                                            @endforeach
+                                            <td class="text-center">{{ $grandTotal }}</td>
+                                        </tr>
+                                    </tfoot>
+                                @endif
+                            </table>
+                        </div>
                     </div>
                 </div>
             </div>
         </div>
-    </div>
+    @endif
 @endsection

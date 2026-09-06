@@ -31,7 +31,7 @@
 
     <div class="alert alert-info">
         Driving licence details for <strong>{{ $driver->holder_name ?? $driver->user->name }}</strong> were saved.
-        Finish onboarding by adding contact details and verifying Aadhaar/PAN below.
+        Step 2 of 3: Add contact details and verify Aadhaar/PAN, then continue to bank details.
     </div>
 
     <form class="needs-validation" action="{{ route('driver.kyc.update', $driver->id) }}" method="post" novalidate>
@@ -90,7 +90,7 @@
                         @include('admin.driver._kyc_fields', ['data' => $driver->user])
 
                         <div class="d-md-flex d-grid align-items-center gap-3 mt-3">
-                            <button type="submit" class="btn btn-grd-primary px-4 text-light">Submit</button>
+                            <button type="submit" class="btn btn-grd-primary px-4 text-light">Continue to Bank Account</button>
                             <button type="reset" class="btn btn-grd-info px-4 text-light">Reset</button>
                         </div>
                     </div>
