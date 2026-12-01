@@ -768,7 +768,8 @@ class ReportController extends Controller implements HasMiddleware
                     'driver_number'     => $schedule?->driver->phone ?? 'N/A',
                     'material'          => $product->title ?? '-',
                     'unit'              => $product->qty ?? '-',
-                    'payment_mode'      => $shopDelivery->payment_type ?? '-',
+                    'payment_mode'      => ($shopDelivery->payment_type ?? '-')
+                        . ($shopDelivery->payment_method ? ' (' . $shopDelivery->payment_method . ')' : ''),
                     'amount'            => $shopDelivery->amount ?? 0,
                     'delivery_status'   => $deliveryStatus,
                     'delivered_at'      => $shopDelivery->delivered_at ? format_datetime($shopDelivery->delivered_at) : '-',

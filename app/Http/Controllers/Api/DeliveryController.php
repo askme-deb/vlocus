@@ -7,6 +7,7 @@ use Illuminate\Http\Request;
 use App\Models\DeliverySchedule;
 use App\Models\DeliveryScheduleShop;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
@@ -116,88 +117,77 @@ class DeliveryController extends Controller
     
     public function complete_delivery(Request $request)
     {
+        // DELIVERY_REQUIRE_OTP=false lets app 2.4 complete deliveries without
+        // the customer's OTP (temporary bypass). Older apps still send one.
+        $requireOtp = (bool) config('delivery.require_otp', true);
+
         $validator = Validator::make($request->all(), [
-            'delivery_id' => 'required|exists:delivery_schedule_shops,id',
-            'otp' => 'required_if:status,Delivered',
-            'status' => 'required|in:Delivered,Pending',
-     
-            // 'delivery_image' => ['nullable', function ($attribute, $value, $fail) {
-            //     if (!empty($value)) {
-            //         $size = (int)(strlen($value) * 3 / 4); // estimate size in bytes
-            //         if ($size > 10 * 1024 * 1024) { // 10 MB
-            //             $fail('The Delivery Image must not be larger than 10 MB.');
-            //         }
-            //     }
-            // }],
-            
-            // 'signature' => ['nullable', function ($attribute, $value, $fail) {
-            //     if (!empty($value)) {
-            //         $size = (int)(strlen($value) * 3 / 4); // estimate size in bytes
-            //         if ($size > 10 * 1024 * 1024) { // 10 MB
-            //             $fail('The Delivery Image must not be larger than 10 MB.');
-            //         }
-            //     }
-            // }],
+            'delivery_id'    => 'required|exists:delivery_schedule_shops,id',
+            'status'         => 'required|in:Delivered',
+            'otp'            => [Rule::requiredIf($requireOtp), 'nullable'],
+            'payment_method' => 'nullable|in:Cash,Card,UPI',
         ]);
 
         if ($validator->fails()) {
-            return response()->json(['errors' => $validator->errors()], 422);
+            return response()->json(['response' => false, 'errors' => $validator->errors()], 422);
         }
 
-        // $delivery = DeliveryScheduleShop::where('delivery_schedule_id',$request->delivery_id)->first();
         $delivery = DeliveryScheduleShop::find($request->delivery_id);
-        
 
+        // Older app versions still send an OTP: always verify it when present.
+        if ($request->filled('otp') && (string) $request->otp !== (string) $delivery->otp) {
+            return response()->json(['response' => false, 'error' => 'Invalid OTP'], 400);
+        }
 
-        if ($request->status === 'Delivered') {
-            if ($request->otp == $delivery->otp) {
-                $delivery->is_delivered = 1;
-                $delivery->status = "delivered";
-                $delivery->delivered_at = now();
-                $delivery->deliver_lat = $request->latitude;
-                $delivery->deliver_long = $request->longitute;
+        // A COD order must say how the customer paid (app 2.4 enforces this too).
+        if ($delivery->payment_type === 'COD' && blank($request->payment_method)) {
+            return response()->json([
+                'response' => false,
+                'errors'   => ['payment_method' => ['Please select how the customer paid: Cash, Card or UPI.']],
+            ], 422);
+        }
 
-                if ($request->filled('delivery_image')) {
-                    $base64Image = $request->input('delivery_image');
+        $delivery->is_delivered   = 1;
+        $delivery->status         = 'delivered';
+        $delivery->delivered_at   = now();
+        $delivery->deliver_lat    = $request->latitude;
+        // The app sends both spellings; 'longitute' is the legacy one.
+        $delivery->deliver_long   = $request->input('longitude', $request->input('longitute'));
+        $delivery->otp_verified   = $request->filled('otp');
+        // Pre-Paid orders have nothing collected at the door.
+        $delivery->payment_method = $delivery->payment_type === 'Pre-Paid' ? null : $request->payment_method;
 
-                    $delivery->addMediaFromBase64($base64Image)
-                        ->usingFileName(Str::random(10).'.png')
-                        ->toMediaCollection('delivery-image');
-                }
-                
-                if ($request->filled('signature')) {
-                    $base64Image = $request->input('signature');
+        // Save before attaching media so a failed save can't leave uploaded
+        // images on an undelivered order.
+        $delivery->save();
 
-                    $delivery->addMediaFromBase64($base64Image)
-                        ->usingFileName(Str::random(10).'.png')
-                        ->toMediaCollection('signature');
-                }
-       
-                 if ($request->filled('route_map_image')) {
-                    $base64Image = $request->input('route_map_image');
-
-                    $delivery->addMediaFromBase64($base64Image)
-                        ->usingFileName(Str::random(10).'.png')
-                        ->toMediaCollection('route_map_image');
-                }
-                $delivery->save();
-                
-                $this->is_all_delivery_completed($delivery->delivery_schedule_id);
-
-                return response()->json([
-                    'response' => true,
-                    'message' => 'OTP Verified & Delivered Successfully',
-                    'data' => [
-                        'delivery' => $delivery,
-                        'delivery_image' => $delivery->getFirstMediaUrl('delivery-image'), // image URL
-                        'signature' => $delivery->getFirstMediaUrl('signature'), // image URL
-                         'route_map_image' => $delivery->getFirstMediaUrl('route_map_image'), // image URL
-                    ],
-                ]);
-            } else {
-                return response()->json(['error' => 'Invalid OTP'], 400);
+        // Photo, signature and route map are optional (older app versions still send them).
+        foreach ([
+            'delivery_image'  => 'delivery-image',
+            'signature'       => 'signature',
+            'route_map_image' => 'route_map_image',
+        ] as $field => $collection) {
+            if ($request->filled($field)) {
+                $delivery->addMediaFromBase64($request->input($field))
+                    ->usingFileName(Str::random(10) . '.png')
+                    ->toMediaCollection($collection);
             }
         }
+
+        $this->is_all_delivery_completed($delivery->delivery_schedule_id);
+
+        return response()->json([
+            'response' => true,
+            'message'  => $request->filled('otp')
+                ? 'OTP Verified & Delivered Successfully'
+                : 'Delivered Successfully',
+            'data' => [
+                'delivery'        => $delivery,
+                'delivery_image'  => $delivery->getFirstMediaUrl('delivery-image'),
+                'signature'       => $delivery->getFirstMediaUrl('signature'),
+                'route_map_image' => $delivery->getFirstMediaUrl('route_map_image'),
+            ],
+        ]);
     }
     
     private function is_all_delivery_completed($delivery_schedule_id){
@@ -552,6 +542,10 @@ class DeliveryController extends Controller
             'order_serial' => $shop->order_serial,
             'otp' => $shop->otp,
             'status' => $shop->status,
+            'payment_type' => $shop->payment_type,
+            'amount' => $shop->amount,
+            'payment_method' => $shop->payment_method,
+            'otp_verified' => (bool) $shop->otp_verified,
             'is_delivered' => $shop->is_delivered,
             'delivered_at' => $shop->delivered_at,
             'is_cancelled' => $shop->is_cancelled,
@@ -692,7 +686,7 @@ public function genrateBill(Request $request)
             'item_descriptions' => $shop->products->map(function ($p) {
                 return "{$p->title} ({$p->qty})";
             }),
-            'payment_details' => [ 'payment_type' => $shop->payment_type, 'amount' => $shop->amount ],
+            'payment_details' => [ 'payment_type' => $shop->payment_type, 'amount' => $shop->amount, 'payment_method' => $shop->payment_method ],
             'delivery_date'   => $deliverySchedule->delivery_date ?? 'N/A',
             'vehicle'         => $deliverySchedule->vehicle ?? 'N/A',
             'driver'          => [

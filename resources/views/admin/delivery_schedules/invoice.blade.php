@@ -104,7 +104,7 @@
             <td style="text-align:center; border: 2px solid black;">8</td>
             <td style="border: 2px solid black; padding: 10px 5px;">PAYMENT DETAILS</td>
             <td style="border: 2px solid black; padding: 10px 5px;">:</td>
-            <td style="border: 2px solid black; padding: 10px 5px;">{{ $invoiceData['payment_type'] }} @if($invoiceData['amount'] !== 'N/A') - Rs. {{ number_format((float) $invoiceData['amount'], 2) }} @endif</td>
+            <td style="border: 2px solid black; padding: 10px 5px;">{{ $invoiceData['payment_type'] }} @if($invoiceData['amount'] !== 'N/A') - Rs. {{ number_format((float) $invoiceData['amount'], 2) }} @endif @if(!empty($invoiceData['payment_method'])) (Paid by {{ $invoiceData['payment_method'] }}) @endif</td>
         </tr>
         <tr>
             <td style="text-align:center; border: 2px solid black;">9</td>
