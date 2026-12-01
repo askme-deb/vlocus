@@ -10,13 +10,14 @@ use Spatie\MediaLibrary\InteractsWithMedia;
 class DeliveryScheduleShop extends Model implements HasMedia
 {
     use InteractsWithMedia ;
-    protected $fillable = ['lr_no','delivery_schedule_id','shop_id','sender_branch_id','order_serial','app_serial','invoice_no','delivery_note','payment_type','amount','otp','status','is_accepted','accepted_at','accepted_lat','accepted_long','receiver_name','receiver_phone','rating','rated_at','is_delivered','delivered_at','deliver_lat','deliver_long','is_cancelled','cancelled_at','cancel_reason','tracking_token'];
+    protected $fillable = ['lr_no','delivery_schedule_id','shop_id','sender_branch_id','order_serial','app_serial','invoice_no','delivery_note','payment_type','amount','payment_method','otp','otp_verified','status','is_accepted','accepted_at','accepted_lat','accepted_long','receiver_name','receiver_phone','rating','rated_at','is_delivered','delivered_at','deliver_lat','deliver_long','is_cancelled','cancelled_at','cancel_reason','tracking_token'];
 
     protected $casts = [
         'accepted_at' => 'datetime',
         'delivered_at' => 'datetime',
         'cancelled_at' => 'datetime',
         'rated_at' => 'datetime',
+        'otp_verified' => 'boolean',
     ];
 
     protected static function booted(): void

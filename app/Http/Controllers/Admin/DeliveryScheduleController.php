@@ -113,6 +113,7 @@ class DeliveryScheduleController extends Controller implements HasMiddleware
             })->toArray(),
             'payment_type'    => $shop->payment_type ?? $deliverySchedule->payment_type ?? 'N/A',
             'amount'          => $shop->amount ?? $deliverySchedule->amount ?? 'N/A',
+            'payment_method'  => $shop->payment_method,
             'delivery_date'   => $deliverySchedule->delivery_date ?? 'N/A',
             'vehicle'         => $deliverySchedule->vehicle,
             'driver'          => [
