@@ -86,7 +86,7 @@
 
         {{-- Transaction history (Type/Amount/Balance After/Description) is a
         Super-Admin-only view -- the company itself only sees its balance
-        plus a filterable, non-financial log of who used which API and when.
+        plus a filterable log of who used which API, when, and the amount deducted.
         Branch/Employee see neither the balance nor financial columns, only
         the non-financial usage log/statement. --}}
         @unless ($selfView)
@@ -203,6 +203,9 @@
                                         <th>Branch</th>
                                         <th>User</th>
                                         <th>API Type</th>
+                                        @if ($canViewBalance)
+                                            <th class="text-end">Amount Deducted</th>
+                                        @endif
                                     </tr>
                                 </thead>
                                 <tbody>
@@ -212,13 +215,31 @@
                                             <td>{{ optional($entry->branchUser)->name ?: '—' }}</td>
                                             <td>{{ optional($entry->actor)->name ?: '—' }}</td>
                                             <td>{{ \App\Models\CompanyApiRate::FILTER_TYPES[$entry->reference_type] ?? $entry->reference_type }}</td>
+                                            @if ($canViewBalance)
+                                                <td class="text-end text-nowrap">
+                                                    @if ($entry->refund)
+                                                        <span class="text-muted text-decoration-line-through">&#8377;{{ number_format((float) $entry->amount, 2) }}</span>
+                                                        <span class="badge bg-success text-light">Refunded</span>
+                                                    @else
+                                                        &#8377;{{ number_format((float) $entry->amount, 2) }}
+                                                    @endif
+                                                </td>
+                                            @endif
                                         </tr>
                                     @empty
                                         <tr>
-                                            <td colspan="4" class="text-center text-muted">No API usage found.</td>
+                                            <td colspan="{{ $canViewBalance ? 5 : 4 }}" class="text-center text-muted">No API usage found.</td>
                                         </tr>
                                     @endforelse
                                 </tbody>
+                                @if ($canViewBalance && $usage->total() > 0)
+                                    <tfoot>
+                                        <tr class="fw-bold">
+                                            <td colspan="4">Total deducted (all pages, refunds excluded)</td>
+                                            <td class="text-end text-nowrap">&#8377;{{ number_format($usageTotal, 2) }}</td>
+                                        </tr>
+                                    </tfoot>
+                                @endif
                             </table>
                         </div>
 
@@ -238,7 +259,11 @@
                     <div class="card-header text-center"><span class="fw-bold">Usage Statement</span></div>
                     <div class="card-body">
                         <p class="text-muted small mb-3">
-                            How many verification calls each user has made (respects the Branch/date filters above).
+                            How many verification calls each user has made{{ $canViewBalance ? ' and the amount deducted for them' : '' }}
+                            (respects the Branch/date filters above). A branch's row includes its employees' calls.
+                            @if ($canViewBalance)
+                                Failed calls are counted, but their refunded amounts are not.
+                            @endif
                         </p>
                         <div class="table-responsive">
                             <table class="table table-bordered align-middle mb-0">
@@ -252,18 +277,23 @@
                                     </tr>
                                 </thead>
                                 <tbody>
-                                    @php $grandTotal = 0; @endphp
-                                    @forelse ($users as $u)
-                                        @php
-                                            $row = $statement[$u->id] ?? ['counts' => [], 'total' => 0];
-                                            $grandTotal += $row['total'];
-                                        @endphp
+                                    @forelse ($statementRows as $row)
                                         <tr>
-                                            <td>{{ $u->name }}</td>
+                                            <td class="{{ $row['nested'] ? 'ps-4 text-muted' : '' }}">{{ $row['nested'] ? '↳ ' : '' }}{{ $row['name'] }}</td>
                                             @foreach (\App\Models\CompanyApiRate::API_TYPES as $key => $label)
-                                                <td class="text-center">{{ $row['counts'][$key] ?? 0 }}</td>
+                                                <td class="text-center">
+                                                    {{ (int) ($row['counts'][$key] ?? 0) }}
+                                                    @if ($canViewBalance && ! empty($row['counts'][$key]))
+                                                        <div class="small text-muted text-nowrap">&#8377;{{ number_format($row['amounts'][$key] ?? 0, 2) }}</div>
+                                                    @endif
+                                                </td>
                                             @endforeach
-                                            <td class="text-center fw-semibold">{{ $row['total'] }}</td>
+                                            <td class="text-center fw-semibold">
+                                                {{ (int) array_sum($row['counts'] ?? []) }}
+                                                @if ($canViewBalance)
+                                                    <div class="small text-nowrap">&#8377;{{ number_format(array_sum($row['amounts'] ?? []), 2) }}</div>
+                                                @endif
+                                            </td>
                                         </tr>
                                     @empty
                                         <tr>
@@ -272,17 +302,24 @@
                                         </tr>
                                     @endforelse
                                 </tbody>
-                                @if ($users->isNotEmpty())
+                                @if (! empty($statementRows))
                                     <tfoot>
                                         <tr class="fw-bold">
                                             <td>Total</td>
                                             @foreach (\App\Models\CompanyApiRate::API_TYPES as $key => $label)
-                                                @php
-                                                    $colTotal = collect($statement)->sum(fn ($s) => $s['counts'][$key] ?? 0);
-                                                @endphp
-                                                <td class="text-center">{{ $colTotal }}</td>
+                                                <td class="text-center">
+                                                    {{ (int) ($statementTotals['counts'][$key] ?? 0) }}
+                                                    @if ($canViewBalance)
+                                                        <div class="small text-nowrap">&#8377;{{ number_format($statementTotals['amounts'][$key] ?? 0, 2) }}</div>
+                                                    @endif
+                                                </td>
                                             @endforeach
-                                            <td class="text-center">{{ $grandTotal }}</td>
+                                            <td class="text-center">
+                                                {{ (int) array_sum($statementTotals['counts']) }}
+                                                @if ($canViewBalance)
+                                                    <div class="small text-nowrap">&#8377;{{ number_format(array_sum($statementTotals['amounts']), 2) }}</div>
+                                                @endif
+                                            </td>
                                         </tr>
                                     </tfoot>
                                 @endif
