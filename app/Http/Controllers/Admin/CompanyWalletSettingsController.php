@@ -81,8 +81,8 @@ class CompanyWalletSettingsController extends Controller implements HasMiddlewar
     /**
      * Read-only self-view: the company's balance, and a filterable
      * (Branch / User / API type / date range) log + per-user statement of
-     * API calls made under the company -- no amounts, no rate-settings
-     * link, both of which stay behind Wallet Management Edit / Wallet
+     * API calls made under the company. The rupees deducted are shown to the
+     * Company only. No rate-settings link, which stays behind Wallet
      * Settings Show, which none of Company/Branch/Employee have.
      *
      * What's actually visible is scoped by the acting user's own role,
@@ -110,9 +110,9 @@ class CompanyWalletSettingsController extends Controller implements HasMiddlewar
         $canFilterBranch = ! $isBranch && ! $isEmployee;
         $canFilterUser = ! $isEmployee;
 
-        // The wallet balance is a company-wide financial figure -- only the
-        // Company role itself sees it; Branch/Employee only ever see usage
-        // counts, never money.
+        // The wallet balance and the amounts deducted per API call are
+        // financial figures -- only the Company role itself sees them;
+        // Branch/Employee only ever see usage counts, never money.
         $canViewBalance = ! $isBranch && ! $isEmployee;
 
         $filters = $request->only(['branch_user_id', 'actor_user_id', 'api_key', 'date_from', 'date_to']);
@@ -123,14 +123,21 @@ class CompanyWalletSettingsController extends Controller implements HasMiddlewar
             $filters['actor_user_id'] = $lockedActorUserId;
         }
 
-        $usage = CompanyWalletTransaction::where('company_id', $companyId)
+        $usageQuery = CompanyWalletTransaction::where('company_id', $companyId)
             ->where('type', 'debit')
-            ->with(['actor', 'branchUser'])
             ->when($filters['branch_user_id'] ?? null, fn ($q, $v) => $q->where('branch_user_id', $v))
             ->when($filters['actor_user_id'] ?? null, fn ($q, $v) => $q->where('actor_user_id', $v))
             ->when($filters['api_key'] ?? null, fn ($q, $v) => $q->where('reference_type', $v))
             ->when($filters['date_from'] ?? null, fn ($q, $v) => $q->whereDate('created_at', '>=', $v))
-            ->when($filters['date_to'] ?? null, fn ($q, $v) => $q->whereDate('created_at', '<=', $v))
+            ->when($filters['date_to'] ?? null, fn ($q, $v) => $q->whereDate('created_at', '<=', $v));
+
+        // Total over every page of the filtered log, net of refunded calls.
+        $usageTotal = $canViewBalance
+            ? (float) (clone $usageQuery)->notRefunded($companyId)->sum('amount')
+            : 0.0;
+
+        $usage = $usageQuery
+            ->with(['actor', 'branchUser', 'refund'])
             ->latest()
             ->paginate(20)
             ->withQueryString();
@@ -151,32 +158,70 @@ class CompanyWalletSettingsController extends Controller implements HasMiddlewar
                 ->merge(User::role('Employee')->whereHas('employee', fn ($q) => $q->where('company_id', $companyId))->get(['id', 'name']));
         }
 
-        // Per-user statement: a count of calls per API type (+ total),
+        // Per-user statement: calls and rupees deducted per API type (+ total),
         // scoped the same as $usage above. Never collapsed by
         // actor_user_id/api_key from the request (only the locked value for
         // an Employee is applied) -- those would defeat the per-user/
         // per-type breakdown this table exists to show.
-        $counts = CompanyWalletTransaction::where('company_id', $companyId)
+        $statementQuery = CompanyWalletTransaction::where('company_id', $companyId)
             ->where('type', 'debit')
             ->when($filters['branch_user_id'] ?? null, fn ($q, $v) => $q->where('branch_user_id', $v))
             ->when($lockedActorUserId, fn ($q, $v) => $q->where('actor_user_id', $v))
             ->when($filters['date_from'] ?? null, fn ($q, $v) => $q->whereDate('created_at', '>=', $v))
             ->when($filters['date_to'] ?? null, fn ($q, $v) => $q->whereDate('created_at', '<=', $v))
-            ->select('actor_user_id', 'reference_type', DB::raw('COUNT(*) as cnt'))
-            ->groupBy('actor_user_id', 'reference_type')
-            ->get();
+            ->groupBy('actor_user_id', 'branch_user_id', 'reference_type');
 
-        $statement = [];
-        foreach ($counts as $row) {
-            $uid = $row->actor_user_id ?? 0;
-            $statement[$uid]['counts'][$row->reference_type] = (int) $row->cnt;
-            $statement[$uid]['total'] = ($statement[$uid]['total'] ?? 0) + (int) $row->cnt;
+        $counts = (clone $statementQuery)
+            ->select('actor_user_id', 'branch_user_id', 'reference_type', DB::raw('COUNT(*) as value'))
+            ->get();
+        $amounts = $canViewBalance
+            ? (clone $statementQuery)->notRefunded($companyId)
+                ->select('actor_user_id', 'branch_user_id', 'reference_type', DB::raw('SUM(amount) as value'))
+                ->get()
+            : collect();
+
+        // A Branch's row covers the whole branch (its own login + its
+        // employees); everyone else's row is just their own calls. The grand
+        // total is accumulated separately so branch calls count only once.
+        $byActor = $byBranch = [];
+        $statementTotals = ['counts' => [], 'amounts' => []];
+        foreach (['counts' => $counts, 'amounts' => $amounts] as $kind => $rows) {
+            foreach ($rows as $row) {
+                $type = $row->reference_type;
+                $value = (float) $row->value;
+                $actorId = $row->actor_user_id ?? 0;
+
+                $byActor[$actorId][$kind][$type] = ($byActor[$actorId][$kind][$type] ?? 0) + $value;
+                if ($row->branch_user_id) {
+                    $byBranch[$row->branch_user_id][$kind][$type] = ($byBranch[$row->branch_user_id][$kind][$type] ?? 0) + $value;
+                }
+                $statementTotals[$kind][$type] = ($statementTotals[$kind][$type] ?? 0) + $value;
+            }
+        }
+
+        // List each branch's employees directly underneath it.
+        $branchIds = $isBranch ? [$actingUser->id] : $branches->pluck('id')->all();
+        $users->load('employee');
+        $employeesByBranch = $users->reject(fn ($u) => in_array($u->id, $branchIds))
+            ->filter(fn ($u) => in_array($u->employee?->branch_id, $branchIds))
+            ->groupBy(fn ($u) => $u->employee->branch_id);
+
+        $statementRows = [];
+        foreach ($users as $u) {
+            if (in_array($u->id, $branchIds)) {
+                $statementRows[] = ['name' => $u->name, 'nested' => false] + ($byBranch[$u->id] ?? []);
+                foreach ($employeesByBranch->get($u->id, []) as $employee) {
+                    $statementRows[] = ['name' => $employee->name, 'nested' => true] + ($byActor[$employee->id] ?? []);
+                }
+            } elseif (! in_array($u->employee?->branch_id, $branchIds)) {
+                $statementRows[] = ['name' => $u->name, 'nested' => false] + ($byActor[$u->id] ?? []);
+            }
         }
 
         $wallet = CompanyWallet::firstOrNew(['company_id' => $companyId], ['balance' => 0]);
 
         return view('admin.company.wallet', array_merge(
-            compact('company', 'wallet', 'usage', 'branches', 'users', 'filters', 'statement', 'canFilterBranch', 'canFilterUser', 'canViewBalance'),
+            compact('company', 'wallet', 'usage', 'branches', 'users', 'filters', 'usageTotal', 'statementRows', 'statementTotals', 'canFilterBranch', 'canFilterUser', 'canViewBalance'),
             ['transactions' => null, 'selfView' => true],
         ));
     }

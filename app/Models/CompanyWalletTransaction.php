@@ -40,6 +40,22 @@ class CompanyWalletTransaction extends Model
         return $this->belongsTo(User::class, 'actor_user_id');
     }
 
+    /** The credit that reversed this debit, when the API call failed. */
+    public function refund()
+    {
+        return $this->hasOne(self::class, 'reference_id')->where('type', 'credit');
+    }
+
+    /** Debits that were really paid for, i.e. not refunded after a failed call. */
+    public function scopeNotRefunded($query, int $companyId)
+    {
+        return $query->whereNotIn('id', self::query()
+            ->select('reference_id')
+            ->where('company_id', $companyId)
+            ->where('type', 'credit')
+            ->whereNotNull('reference_id'));
+    }
+
     /** The Branch user the actor belongs to (null for a Company actor). */
     public function branchUser()
     {
