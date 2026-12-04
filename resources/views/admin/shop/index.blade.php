@@ -288,7 +288,15 @@
                                     <td>{{ $item->shop_address }}</td>
                                     <td>{{ $item->shop_contact_person_name }}</td>
                                     <td>{{ $item->shop_contact_person_phone }}</td>
-                                    <td>{{ $item->shop_latitude }}, {{ $item->shop_longitude }}</td>
+                                    {{-- Latitude above longitude, always 6 decimals (~10 cm), so every row lines up --}}
+                                    <td class="text-nowrap" style="font-variant-numeric: tabular-nums;">
+                                        @if (is_numeric($item->shop_latitude) && is_numeric($item->shop_longitude))
+                                            <div>{{ number_format((float) $item->shop_latitude, 6, '.', '') }},</div>
+                                            <div>{{ number_format((float) $item->shop_longitude, 6, '.', '') }}</div>
+                                        @else
+                                            -
+                                        @endif
+                                    </td>
                                     <td>{!! check_status($item->is_visible) !!}</td>
 
                                     @canany(['Shop Edit', 'Shop Delete'])
