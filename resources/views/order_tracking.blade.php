@@ -7,6 +7,8 @@
   <title>Track Your Order | VLOCUS</title>
   <meta name="description" content="Track your VLOCUS order, contact your delivery partner, update delivery instructions and review order details." />
   <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script>
     tailwind.config = {
       theme: {
@@ -71,24 +73,13 @@
     $hasShopCoords = $shopLat !== null && $shopLng !== null && $shopLat !== '' && $shopLng !== '';
     $hasDriverCoords = $driverLat !== null && $driverLng !== null && $driverLat !== '' && $driverLng !== '';
 
-    $centerLat = $hasShopCoords ? (float) $shopLat : 22.5050;
-    $centerLng = $hasShopCoords ? (float) $shopLng : 88.3520;
-    if ($hasDriverCoords && $hasShopCoords) {
-        $centerLat = ((float) $driverLat + (float) $shopLat) / 2;
-        $centerLng = ((float) $driverLng + (float) $shopLng) / 2;
-    } elseif ($hasDriverCoords) {
-        $centerLat = (float) $driverLat;
-        $centerLng = (float) $driverLng;
-    }
-
-    $buildBbox = fn (float $lat, float $lng, float $margin) =>
-        sprintf('%F,%F,%F,%F', $lng - $margin, $lat - $margin, $lng + $margin, $lat + $margin);
-
-    $thumbBbox = $buildBbox($centerLat, $centerLng, 0.02);
-    $expandedBbox = $buildBbox($centerLat, $centerLng, 0.035);
-    $fullBbox = $buildBbox($centerLat, $centerLng, 0.045);
-    $markerLat = $hasShopCoords ? $shopLat : $centerLat;
-    $markerLng = $hasShopCoords ? $shopLng : $centerLng;
+    // Initial positions for the Leaflet maps; the driver marker is then
+    // moved live by the location poll at the bottom of the page.
+    $mapInit = [
+        'driver' => $hasDriverCoords ? [(float) $driverLat, (float) $driverLng] : null,
+        'destination' => $hasShopCoords ? [(float) $shopLat, (float) $shopLng] : null,
+        'fallback' => [22.5050, 88.3520],
+    ];
 
     $products = $products ?? collect();
     $totalAmount = $order->amount ?? $delivery?->amount ?? 0;
@@ -280,17 +271,13 @@
             </div>
 
             <div id="mapPreviewCard" class="group relative h-24 w-28 shrink-0 cursor-pointer overflow-hidden rounded-2xl bg-[#e5e3df] shadow-sm transition hover:shadow-md sm:h-36 sm:w-52 border border-slate-200/80">
-              <div class="absolute inset-0 overflow-hidden pointer-events-none">
-                <iframe id="thumbMapFrame" title="Delivery route map preview" class="h-[180%] w-[180%] -translate-x-[25%] -translate-y-[25%] border-0 opacity-90 transition group-hover:scale-105 duration-300" loading="lazy" src="https://www.openstreetmap.org/export/embed.html?bbox={{ $thumbBbox }}&amp;layer=mapnik"></iframe>
+              <div class="absolute inset-0 z-0 overflow-hidden pointer-events-none">
+                <div id="thumbMap" class="relative z-0 h-full w-full" title="Delivery route map preview"></div>
               </div>
 
-              <button id="triggerFullMapBtn" class="absolute right-2 top-2 z-10 grid h-8 w-8 place-items-center rounded-full bg-white/95 text-slate-800 shadow-md backdrop-blur-sm transition group-hover:bg-white group-hover:scale-110 active:scale-95 border border-slate-200/60" aria-label="Expand map">
+              <button id="triggerFullMapBtn" class="absolute right-2 top-2 z-10grid h-8 w-8 place-items-center rounded-full bg-white/95 text-slate-800 shadow-md backdrop-blur-sm transition group-hover:bg-white group-hover:scale-110 active:scale-95 border border-slate-200/60" aria-label="Expand map">
                 <svg viewBox="0 0 24 24" class="h-4 w-4 fill-none stroke-current" stroke-width="2.5"><path d="M15 3h6v6M14 10l7-7M9 21H3v-6M10 14l-7 7"/></svg>
               </button>
-
-              <div class="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center z-10">
-                <span class="relative grid h-8.5 w-8.5 place-items-center rounded-full border-2 border-white bg-brand-600 text-sm text-white shadow-md">🛵</span>
-              </div>
 
               <div class="pointer-events-none absolute bottom-2 left-2 z-10 select-none">
                 <span class="rounded bg-white/95 px-1.5 py-0.5 text-[10px] font-black tracking-tight text-slate-800 shadow-xs border border-slate-200/60">Map</span>
@@ -312,25 +299,12 @@
             </div>
 
             <div class="relative h-72 sm:h-96 w-full overflow-hidden rounded-2xl bg-slate-300 shadow-inner">
-              <iframe id="expandedMapFrame" title="Full expanded delivery map" class="h-full w-full border-0 contrast-100 opacity-95" loading="lazy" src="https://www.openstreetmap.org/export/embed.html?bbox={{ $expandedBbox }}&amp;layer=mapnik&amp;marker={{ $markerLat }}%2C{{ $markerLng }}"></iframe>
+              <div id="expandedMap" class="relative z-0 h-full w-full" title="Full expanded delivery map"></div>
 
-              <button id="collapseMapBtn" class="absolute right-3 top-3 z-20 grid h-9 w-9 place-items-center rounded-full bg-white/95 text-slate-800 shadow-lg backdrop-blur-md transition hover:bg-white hover:scale-110 active:scale-95" aria-label="Minimize map">
+              <button id="collapseMapBtn" class="absolute right-3 top-3 z-20grid h-9 w-9 place-items-center rounded-full bg-white/95 text-slate-800 shadow-lg backdrop-blur-md transition hover:bg-white hover:scale-110 active:scale-95" aria-label="Minimize map">
                 <svg viewBox="0 0 24 24" class="h-4.5 w-4.5 fill-none stroke-current" stroke-width="2.5"><path d="M4 14h6v6M10 14L3 21M20 10h-6V4M14 10l7-7"/></svg>
               </button>
 
-              @if($hasDriverCoords)
-              <div class="pointer-events-none absolute left-1/2 top-[18%] z-10 -translate-x-1/2 flex flex-col items-center">
-                <div class="relative grid h-10 w-10 place-items-center rounded-full border-2 border-white bg-slate-900 shadow-xl">
-                  <span class="grid h-7 w-7 place-items-center rounded-full bg-brand-600 text-sm text-white">🛵</span>
-                </div>
-              </div>
-              @endif
-
-              <div class="pointer-events-none absolute left-[45%] top-[75%] z-10 -translate-x-1/2 flex flex-col items-center">
-                <div class="relative grid h-9 w-9 place-items-center rounded-full border-2 border-blue-600 bg-white shadow-xl">
-                  <span class="text-sm">🏠</span>
-                </div>
-              </div>
             </div>
           </div>
         </section>
@@ -506,7 +480,7 @@
     </header>
 
     <div class="relative flex-1 w-full bg-slate-900 overflow-hidden">
-      <iframe id="fullMapFrame" title="Full screen delivery map" class="h-full w-full border-0" loading="lazy" src="https://www.openstreetmap.org/export/embed.html?bbox={{ $fullBbox }}&amp;layer=mapnik&amp;marker={{ $markerLat }}%2C{{ $markerLng }}"></iframe>
+      <div id="fullMap" class="relative z-0 h-full w-full" title="Full screen delivery map"></div>
 
       <div class="absolute bottom-6 left-4 right-4 mx-auto max-w-lg rounded-3xl bg-slate-950/90 p-4 text-white backdrop-blur-xl border border-white/15 shadow-lift sm:left-6 sm:right-6">
         <div class="flex items-center gap-4">
@@ -541,7 +515,8 @@
     const backdrop = qs('#backdrop');
     const sheets = [qs('#contactSheet'), qs('#summarySheet')];
     const csrfToken = qs('meta[name="csrf-token"]').getAttribute('content');
-    const trackingLocationUrl = @json($hasDriverCoords ? route('order.tracking.location', ['token' => $order->tracking_token]) : null);
+    const trackingLocationUrl = @json(route('order.tracking.location', ['token' => $order->tracking_token]));
+    const mapInit = @json($mapInit);
     const contactUpdateUrl = @json(route('order.tracking.contact', ['token' => $order->tracking_token]));
     const ratingUrl = @json(route('order.tracking.rating', ['token' => $order->tracking_token]));
     const isDelivered = @json($delivered);
@@ -579,11 +554,160 @@
     const closeFullMapBtn = qs('#closeFullMapBtn');
     const minimizeFullMapBtn = qs('#minimizeFullMapBtn');
 
+    // ---- Live maps (Leaflet) -------------------------------------------
+    // One map per container (thumbnail, in-place expanded, full screen).
+    // Each holds a destination marker and a driver marker; the driver
+    // marker is moved by the location poll below.
+    const liveMaps = {};
+    let driverPos = mapInit.driver;
+    const destPos = mapInit.destination;
+
+    const driverIcon = (typeof L !== 'undefined') ? L.divIcon({
+      className: '',
+      html: '<div style="display:grid;place-items:center;width:40px;height:40px;border-radius:9999px;border:2px solid #fff;background:#0f172a;box-shadow:0 10px 25px rgba(0,0,0,.3)"><span style="display:grid;place-items:center;width:28px;height:28px;border-radius:9999px;background:#218516;font-size:14px">🛵</span></div>',
+      iconSize: [40, 40], iconAnchor: [20, 20],
+    }) : null;
+    const homeIcon = (typeof L !== 'undefined') ? L.divIcon({
+      className: '',
+      html: '<div style="display:grid;place-items:center;width:36px;height:36px;border-radius:9999px;border:2px solid #2563eb;background:#fff;box-shadow:0 10px 25px rgba(0,0,0,.25);font-size:14px">🏠</div>',
+      iconSize: [36, 36], iconAnchor: [18, 18],
+    }) : null;
+
+    // Road route driver -> destination, drawn as a polyline on every map.
+    // Comes from the free OSRM router; recomputed only after the driver has
+    // moved ~150 m so we don't hammer it on every 8 s location poll. If
+    // routing fails we fall back to a dashed straight line.
+    let routeCoords = null;
+    let routeIsFallback = false;
+    let routeFrom = null;
+    let routeRequest = null;
+    const showRoute = !isDelivered && !isCancelled;
+
+    function drawRoute(entry) {
+      if (!showRoute || !routeCoords) return;
+      if (entry.routeCasing) entry.routeCasing.remove();
+      if (entry.routeLine) entry.routeLine.remove();
+      entry.routeCasing = routeIsFallback ? null
+        : L.polyline(routeCoords, { color: '#0f3d0b', weight: entry.interactive ? 8 : 6, opacity: 0.35, interactive: false }).addTo(entry.map);
+      entry.routeLine = L.polyline(routeCoords, {
+        color: '#218516', weight: entry.interactive ? 5 : 4, opacity: 0.95, interactive: false,
+        dashArray: routeIsFallback ? '8 8' : null, lineCap: 'round', lineJoin: 'round',
+      }).addTo(entry.map);
+    }
+
+    function setRoute(coords, fallback) {
+      routeCoords = coords;
+      routeIsFallback = fallback;
+      Object.values(liveMaps).forEach(entry => {
+        drawRoute(entry);
+        if (!entry.userMoved) fitMap(entry);
+      });
+    }
+
+    function updateRoute(force = false) {
+      if (!showRoute || !driverPos || !destPos || typeof L === 'undefined') return;
+      if (routeRequest) return;
+      if (!force && routeFrom && !routeIsFallback && L.latLng(routeFrom).distanceTo(L.latLng(driverPos)) < 150) return;
+
+      const from = driverPos.slice();
+      const url = 'https://router.project-osrm.org/route/v1/driving/'
+        + from[1] + ',' + from[0] + ';' + destPos[1] + ',' + destPos[0]
+        + '?overview=full&geometries=geojson';
+
+      routeRequest = fetch(url)
+        .then(res => res.ok ? res.json() : Promise.reject())
+        .then(data => {
+          const geo = data && data.routes && data.routes[0] && data.routes[0].geometry;
+          if (!geo || !geo.coordinates || geo.coordinates.length < 2) return Promise.reject();
+          routeFrom = from;
+          // GeoJSON is [lng, lat]; Leaflet wants [lat, lng]. Start the line
+          // exactly at the driver marker so there's no visible gap.
+          setRoute([from, ...geo.coordinates.map(c => [c[1], c[0]]), destPos], false);
+        })
+        .catch(() => {
+          routeFrom = from;
+          setRoute([from, destPos], true);
+        })
+        .finally(() => { routeRequest = null; });
+    }
+
+    function fitMap(entry) {
+      const pts = [driverPos, destPos].filter(Boolean);
+      if (pts.length === 2) {
+        const bounds = L.latLngBounds(pts);
+        if (showRoute && routeCoords) routeCoords.forEach(p => bounds.extend(p));
+        entry.map.fitBounds(bounds, { padding: entry.interactive ? [50, 50] : [18, 18], maxZoom: 16 });
+      } else {
+        entry.map.setView(pts[0] || mapInit.fallback, 14);
+      }
+    }
+
+    function ensureMap(id, interactive) {
+      if (typeof L === 'undefined') return null;
+      const el = document.getElementById(id);
+      if (!el) return null;
+      if (liveMaps[id]) {
+        liveMaps[id].map.invalidateSize();
+        if (!liveMaps[id].userMoved) fitMap(liveMaps[id]);
+        return liveMaps[id];
+      }
+      const map = L.map(el, {
+        zoomControl: interactive, attributionControl: interactive,
+        dragging: interactive, scrollWheelZoom: false, doubleClickZoom: interactive,
+        touchZoom: interactive, boxZoom: false, keyboard: false,
+      });
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19, attribution: '&copy; OpenStreetMap contributors',
+      }).addTo(map);
+      const entry = { map, interactive, userMoved: false, driverMarker: null };
+      if (destPos) L.marker(destPos, { icon: homeIcon, interactive: false }).addTo(map);
+      if (driverPos) entry.driverMarker = L.marker(driverPos, { icon: driverIcon, interactive: false, zIndexOffset: 1000 }).addTo(map);
+      // Once the customer pans the map themselves, stop auto-refitting it.
+      if (interactive) map.on('dragstart', () => { entry.userMoved = true; });
+      liveMaps[id] = entry;
+      drawRoute(entry);
+      fitMap(entry);
+      return entry;
+    }
+
+    // Glide the marker to its new position instead of jumping.
+    function animateMarker(marker, to, duration = 1200) {
+      const from = marker.getLatLng();
+      const start = performance.now();
+      const step = (now) => {
+        const t = Math.min(1, (now - start) / duration);
+        marker.setLatLng([from.lat + (to[0] - from.lat) * t, from.lng + (to[1] - from.lng) * t]);
+        if (t < 1) requestAnimationFrame(step);
+      };
+      requestAnimationFrame(step);
+    }
+
+    function moveDriver(lat, lng) {
+      const next = [lat, lng];
+      const changed = !driverPos || driverPos[0] !== lat || driverPos[1] !== lng;
+      driverPos = next;
+      Object.values(liveMaps).forEach(entry => {
+        if (!entry.driverMarker) {
+          entry.driverMarker = L.marker(next, { icon: driverIcon, interactive: false, zIndexOffset: 1000 }).addTo(entry.map);
+        } else if (changed) {
+          animateMarker(entry.driverMarker, next);
+        }
+        if (changed && !entry.userMoved) fitMap(entry);
+      });
+      if (changed) updateRoute();
+    }
+
+    ensureMap('thumbMap', false);
+    updateRoute(true);
+
     function toggleInPlaceMap(expand) {
       if (!collapsedMapSection || !expandedMapSection) return;
       if (expand) {
         collapsedMapSection.classList.add('hidden');
         expandedMapSection.classList.remove('hidden');
+        // Leaflet can't size a map inside a hidden element, so build /
+        // resize it only once the section is visible.
+        ensureMap('expandedMap', true);
       } else {
         expandedMapSection.classList.add('hidden');
         collapsedMapSection.classList.remove('hidden');
@@ -598,6 +722,7 @@
       if (!fullMapModal) return;
       fullMapModal.classList.remove('opacity-0', 'pointer-events-none');
       document.body.style.overflow = 'hidden';
+      ensureMap('fullMap', true);
     }
     function closeFullMap() {
       if (!fullMapModal) return;
@@ -615,9 +740,9 @@
       }
     });
 
-    // Live driver location polling (updates ETA text only; the embedded
-    // OSM iframes are cheap enough to leave centered on the initial fix
-    // rather than reloading them every poll).
+    // Live driver location polling: moves the driver marker on every map
+    // and refreshes the ETA text. Polls even if the driver had no fix when
+    // the page loaded, so the marker appears as soon as one arrives.
     if (trackingLocationUrl && !isDelivered && !isCancelled) {
       const updateEta = (minutes) => {
         if (minutes === null || minutes === undefined) return;
@@ -626,16 +751,29 @@
         qsa('.fullEta').forEach(el => el.textContent = minutes);
       };
 
-      setInterval(() => {
-        fetch(trackingLocationUrl)
+      let polling = false;
+      const poll = () => {
+        if (polling || document.hidden) return;
+        polling = true;
+        // Cache-buster + no-store: some mobile browsers / proxies otherwise
+        // keep returning the first response, so nothing ever changes.
+        const url = trackingLocationUrl + (trackingLocationUrl.includes('?') ? '&' : '?') + '_=' + Date.now();
+        fetch(url, { cache: 'no-store', headers: { 'Accept': 'application/json' } })
           .then(res => res.ok ? res.json() : Promise.reject())
           .then(payload => {
-            if (payload && payload.response && payload.data) {
-              updateEta(payload.data.eta_minutes);
-            }
+            if (!payload || !payload.response || !payload.data) return;
+            const lat = parseFloat(payload.data.latitude);
+            const lng = parseFloat(payload.data.longitude);
+            if (!isNaN(lat) && !isNaN(lng) && typeof L !== 'undefined') moveDriver(lat, lng);
+            updateEta(payload.data.eta_minutes);
           })
-          .catch(() => {});
-      }, 20000);
+          .catch(() => {})
+          .finally(() => { polling = false; });
+      };
+
+      poll();
+      setInterval(poll, 8000);
+      document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
     }
 
     // Contact update
