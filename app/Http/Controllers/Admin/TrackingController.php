@@ -138,7 +138,7 @@ class TrackingController extends Controller implements HasMiddleware
                 'longitude' => $driverDetails->longitude,
                 'eta_minutes' => $this->estimateEtaMinutes($driverDetails, $order->shop),
             ],
-        ]);
+        ])->header('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0');
     }
 
     /**
