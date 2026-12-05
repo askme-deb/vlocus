@@ -80,7 +80,8 @@ class OrderTrackingViewTest extends TestCase
     {
         $html = $this->render(['is_accepted' => 1]);
 
-        $this->assertStringContainsString('Order #O20260913120000', $html);
+        $this->assertStringContainsString('Order No. #INV-1001', $html);
+        $this->assertStringNotContainsString('O20260913120000', $html);
         $this->assertStringContainsString('WB-06-AB-1234', $html);
         $this->assertStringContainsString('Raja', $html);
         $this->assertStringContainsString('Arriving in <span id="etaMap">6</span> minutes', $html);
