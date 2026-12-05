@@ -7,8 +7,6 @@
   <title>Track Your Order | VLOCUS</title>
   <meta name="description" content="Track your VLOCUS order, contact your delivery partner, update delivery instructions and review order details." />
   <script src="https://cdn.tailwindcss.com"></script>
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
   <script>
     tailwind.config = {
       theme: {
@@ -30,6 +28,11 @@
     .sheet { transition: transform .28s cubic-bezier(.22,.9,.3,1); }
     .modal-backdrop { transition: opacity .2s ease; }
     .route-dash { stroke-dasharray:8 8; animation: route 12s linear infinite; }
+    .map-pin { position:absolute; transform:translate(-50%,-50%); display:flex; flex-direction:column; align-items:center; pointer-events:none; }
+    .map-pin .map-label { position:absolute; bottom:calc(100% + 8px); left:50%; transform:translateX(-50%); padding:4px 9px; border-radius:10px; background:#fff; color:#0f172a; font:700 12px/1.25 Inter,ui-sans-serif,system-ui,sans-serif; box-shadow:0 6px 18px rgba(15,23,42,.18); white-space:nowrap; max-width:220px; overflow:hidden; text-overflow:ellipsis; }
+    .map-pin .map-label small { display:block; font-weight:500; font-size:11px; color:#64748b; }
+    .map-pin .map-label.driver-label { background:#0f172a; color:#fff; }
+    .map-pin .map-label.driver-label small { color:#bef264; }
     @keyframes route { to { stroke-dashoffset:-160; } }
   </style>
 </head>
@@ -49,7 +52,9 @@
     $stage4Done = $currentStage >= 4;
     $progressPercent = $delivered ? 100 : ($accepted ? 66 : 20);
 
-    $orderNumber = $delivery?->order_id ?? $order->invoice_no ?? 'N/A';
+    // The customer's reference is this shop's invoice number; the
+    // delivery schedule's order_id is shared by every shop on the trip.
+    $orderNumber = filled($order->invoice_no) ? $order->invoice_no : ($delivery?->order_id ?? 'N/A');
     $vehicleNumber = $vehicle?->vehicle_number;
     $driverName = $driver?->name;
     $driverPhone = $driver?->phone;
@@ -73,11 +78,13 @@
     $hasShopCoords = $shopLat !== null && $shopLng !== null && $shopLat !== '' && $shopLng !== '';
     $hasDriverCoords = $driverLat !== null && $driverLng !== null && $driverLat !== '' && $driverLng !== '';
 
-    // Initial positions for the Leaflet maps; the driver marker is then
+    // Initial positions for the Google maps; the driver marker is then
     // moved live by the location poll at the bottom of the page.
     $mapInit = [
         'driver' => $hasDriverCoords ? [(float) $driverLat, (float) $driverLng] : null,
         'destination' => $hasShopCoords ? [(float) $shopLat, (float) $shopLng] : null,
+        'destinationName' => $shop?->shop_name,
+        'driverName' => $driverName,
         'fallback' => [22.5050, 88.3520],
     ];
 
@@ -153,7 +160,7 @@
           </button>
           <div class="flex-1 text-center">
             <p class="text-xs font-semibold text-white/75">{{ $statusLabel }}</p>
-            <h1 class="mt-0.5 text-lg font-black tracking-tight sm:text-xl">Order #{{ $orderNumber }}</h1>
+            <h1 class="mt-0.5 text-lg font-black tracking-tight sm:text-xl">Order No. #{{ $orderNumber }}</h1>
           </div>
           <button class="grid h-11 w-11 place-items-center rounded-full bg-white/10" aria-label="More options">•••</button>
         </div>
@@ -321,7 +328,7 @@
             <span class="grid h-11 w-11 place-items-center rounded-2xl bg-slate-100 text-xl">🛍</span>
             <div class="flex-1">
               <h2 class="text-lg font-black">Order summary</h2>
-              <p class="text-sm text-slate-500">Order ID · #{{ $orderNumber }}</p>
+              <p class="text-sm text-slate-500">Order No. · #{{ $orderNumber }}</p>
             </div>
             <button id="summaryOpen" class="rounded-xl bg-brand-50 px-3.5 py-1.5 text-sm font-extrabold text-brand-700 transition hover:bg-brand-100 active:scale-95">View</button>
           </div>
@@ -388,14 +395,14 @@
     <div class="flex items-center justify-between border-b border-slate-100 pb-3.5">
       <div>
         <h2 id="summaryTitle" class="text-xl font-black text-slate-900">Order Bill Summary</h2>
-        <p class="text-xs font-medium text-slate-500">Invoice / Order ID · #{{ $orderNumber }}</p>
+        <p class="text-xs font-medium text-slate-500">Order No. · #{{ $orderNumber }}</p>
       </div>
       <button class="closeSheet grid h-10 w-10 place-items-center rounded-full bg-slate-100 text-slate-600 transition hover:bg-slate-200 active:scale-95" aria-label="Close">×</button>
     </div>
 
     <div class="mt-4 rounded-2xl border border-slate-200 bg-white p-3.5 sm:p-4 shadow-xs">
       <div class="flex items-center justify-between border-b border-dashed border-slate-200 pb-2.5 text-[11px] text-slate-500">
-        <span class="font-semibold text-slate-700">Receipt #{{ $order->invoice_no ?? $orderNumber }}</span>
+        <span class="font-semibold text-slate-700">Receipt #{{ $orderNumber }}</span>
         <span>{{ $order->created_at?->format('d M, g:i A') }}</span>
       </div>
 
@@ -404,8 +411,8 @@
           <tr class="border-b border-slate-200 text-[10px] sm:text-xs font-black uppercase tracking-wider text-slate-500">
             <th scope="col" class="pb-2.5 pr-1 font-extrabold">Product Details</th>
             <th scope="col" class="pb-2.5 px-1 text-center font-extrabold">QTY</th>
-            <th scope="col" class="pb-2.5 px-1 text-center font-extrabold">Prepaid / COD</th>
-            <th scope="col" class="pb-2.5 pl-1 text-right font-extrabold">Amount</th>
+            {{-- No per-item amount column: items carry no price, only the order has an amount (to collect). --}}
+            <th scope="col" class="pb-2.5 pl-1 text-right font-extrabold">Prepaid / COD</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-slate-100">
@@ -416,33 +423,30 @@
               @if($product->unit_or_box)<p class="text-[11px] text-slate-500 mt-0.5">{{ $product->unit_or_box }}</p>@endif
             </td>
             <td class="py-3 px-1 text-center font-bold text-slate-800 align-top">{{ $product->qty }}</td>
-            <td class="py-3 px-1 text-center align-top">
-              @if($loop->first)
+            <td class="py-3 pl-1 text-right align-top">
+              {{-- Payment type is per order, so every item carries the same badge. --}}
               <span class="inline-block rounded-full {{ $isCod ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200' }} px-2 py-0.5 text-[10px] sm:text-xs font-bold border">
                 {{ $isCod ? 'COD' : 'Prepaid' }}
               </span>
-              @endif
             </td>
-            <td class="py-3 pl-1 text-right font-black text-slate-900 align-top">@if($loop->first)₹{{ number_format((float) $totalAmount, 0) }}@endif</td>
           </tr>
           @empty
           <tr>
             <td class="py-3 pr-1 align-top">
-              <p class="font-bold text-slate-900 leading-snug">Order #{{ $order->invoice_no ?? $orderNumber }}</p>
+              <p class="font-bold text-slate-900 leading-snug">Order No. #{{ $orderNumber }}</p>
             </td>
             <td class="py-3 px-1 text-center font-bold text-slate-800 align-top">1</td>
-            <td class="py-3 px-1 text-center align-top">
+            <td class="py-3 pl-1 text-right align-top">
               <span class="inline-block rounded-full {{ $isCod ? 'bg-amber-50 text-amber-700 border-amber-200' : 'bg-emerald-50 text-emerald-700 border-emerald-200' }} px-2 py-0.5 text-[10px] sm:text-xs font-bold border">
                 {{ $isCod ? 'COD' : 'Prepaid' }}
               </span>
             </td>
-            <td class="py-3 pl-1 text-right font-black text-slate-900 align-top">₹{{ number_format((float) $totalAmount, 0) }}</td>
           </tr>
           @endforelse
         </tbody>
         <tfoot>
           <tr class="border-t border-dashed border-slate-200">
-            <td colspan="3" class="pt-3 pb-1 text-xs font-extrabold uppercase tracking-wider text-slate-600">
+            <td colspan="2" class="pt-3 pb-1 text-xs font-extrabold uppercase tracking-wider text-slate-600">
               Total Payable
             </td>
             <td class="pt-3 pb-1 text-right text-sm font-black text-slate-900">
@@ -451,14 +455,6 @@
           </tr>
         </tfoot>
       </table>
-
-      <div class="mt-3 flex items-center justify-between rounded-xl bg-slate-50 px-3 py-2 text-xs border border-slate-100">
-        <span class="text-slate-500 font-medium">Payment Status</span>
-        <span class="font-bold {{ $isCod ? 'text-amber-700' : 'text-emerald-700' }} flex items-center gap-1.5">
-          <span class="inline-block h-2 w-2 rounded-full {{ $isCod ? 'bg-amber-500' : 'bg-emerald-500' }}"></span>
-          {{ $isCod ? 'Cash on Delivery' : 'Prepaid · Paid Online' }}
-        </span>
-      </div>
     </div>
   </section>
 
@@ -471,7 +467,7 @@
         </button>
         <div>
           <h2 class="text-base font-black sm:text-lg">Live Delivery Map</h2>
-          <p class="text-xs text-white/70">Order #{{ $orderNumber }} @if($etaMinutes !== null && !$delivered && !$cancelled)· Arriving in <span class="font-bold text-lime-400"><span class="fullEta">{{ $etaMinutes }}</span> mins</span>@endif</p>
+          <p class="text-xs text-white/70">Order No. #{{ $orderNumber }} @if($etaMinutes !== null && !$delivered && !$cancelled)· Arriving in <span class="font-bold text-lime-400"><span class="fullEta">{{ $etaMinutes }}</span> mins</span>@endif</p>
         </div>
       </div>
       <div class="flex items-center gap-2">
@@ -554,24 +550,56 @@
     const closeFullMapBtn = qs('#closeFullMapBtn');
     const minimizeFullMapBtn = qs('#minimizeFullMapBtn');
 
-    // ---- Live maps (Leaflet) -------------------------------------------
+    // ---- Live maps (Google Maps via MapThrust) ------------------------
     // One map per container (thumbnail, in-place expanded, full screen).
     // Each holds a destination marker and a driver marker; the driver
-    // marker is moved by the location poll below.
+    // marker is moved by the location poll below. The Maps script loads
+    // async, so everything that touches `google` waits for mapsReady.
     const liveMaps = {};
     let driverPos = mapInit.driver;
     const destPos = mapInit.destination;
+    let mapsReady = false;
+    let HtmlMarker = null;   // defined once google.maps is loaded
 
-    const driverIcon = (typeof L !== 'undefined') ? L.divIcon({
-      className: '',
-      html: '<div style="display:grid;place-items:center;width:40px;height:40px;border-radius:9999px;border:2px solid #fff;background:#0f172a;box-shadow:0 10px 25px rgba(0,0,0,.3)"><span style="display:grid;place-items:center;width:28px;height:28px;border-radius:9999px;background:#218516;font-size:14px">🛵</span></div>',
-      iconSize: [40, 40], iconAnchor: [20, 20],
-    }) : null;
-    const homeIcon = (typeof L !== 'undefined') ? L.divIcon({
-      className: '',
-      html: '<div style="display:grid;place-items:center;width:36px;height:36px;border-radius:9999px;border:2px solid #2563eb;background:#fff;box-shadow:0 10px 25px rgba(0,0,0,.25);font-size:14px">🏠</div>',
-      iconSize: [36, 36], iconAnchor: [18, 18],
-    }) : null;
+    // Straight-line distance in metres (used to throttle route / place lookups).
+    function distanceM(a, b) {
+      const R = 6371000, toRad = d => d * Math.PI / 180;
+      const dLat = toRad(b[0] - a[0]), dLng = toRad(b[1] - a[1]);
+      const h = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(a[0])) * Math.cos(toRad(b[0])) * Math.sin(dLng / 2) ** 2;
+      return 2 * R * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+    }
+    const toLatLng = (p) => ({ lat: p[0], lng: p[1] });
+
+    const DRIVER_ICON = '<div style="display:grid;place-items:center;width:40px;height:40px;border-radius:9999px;border:2px solid #fff;background:#0f172a;box-shadow:0 10px 25px rgba(0,0,0,.3)"><span style="display:grid;place-items:center;width:28px;height:28px;border-radius:9999px;background:#218516;font-size:14px">🛵</span></div>';
+    const HOME_ICON = '<div style="display:grid;place-items:center;width:36px;height:36px;border-radius:9999px;border:2px solid #2563eb;background:#fff;box-shadow:0 10px 25px rgba(0,0,0,.25);font-size:14px">🏠</div>';
+
+    // Custom HTML marker: icon centred on the point, optional label above.
+    function defineHtmlMarker() {
+      HtmlMarker = class extends google.maps.OverlayView {
+        constructor(map, pos, iconHtml, labelHtml, labelClass, zIndex) {
+          super();
+          this.pos = pos;
+          this.div = document.createElement('div');
+          this.div.className = 'map-pin';
+          this.div.style.zIndex = zIndex;
+          this.div.innerHTML = (labelHtml !== null ? '<div class="map-label ' + labelClass + '"></div>' : '') + iconHtml;
+          this.labelEl = this.div.querySelector('.map-label');
+          if (this.labelEl) this.labelEl.innerHTML = labelHtml;
+          this.setMap(map);
+        }
+        onAdd() { this.getPanes().overlayMouseTarget.appendChild(this.div); }
+        draw() {
+          const pt = this.getProjection() && this.getProjection().fromLatLngToDivPixel(new google.maps.LatLng(this.pos[0], this.pos[1]));
+          if (!pt) return;
+          this.div.style.left = pt.x + 'px';
+          this.div.style.top = pt.y + 'px';
+        }
+        onRemove() { this.div.remove(); }
+        setPosition(pos) { this.pos = pos; this.draw(); }
+        getPosition() { return this.pos; }
+        setLabel(html) { if (this.labelEl) this.labelEl.innerHTML = html; }
+      };
+    }
 
     // Road route driver -> destination, drawn as a polyline on every map.
     // Comes from the free OSRM router; recomputed only after the driver has
@@ -584,15 +612,23 @@
     const showRoute = !isDelivered && !isCancelled;
 
     function drawRoute(entry) {
-      if (!showRoute || !routeCoords) return;
-      if (entry.routeCasing) entry.routeCasing.remove();
-      if (entry.routeLine) entry.routeLine.remove();
-      entry.routeCasing = routeIsFallback ? null
-        : L.polyline(routeCoords, { color: '#0f3d0b', weight: entry.interactive ? 8 : 6, opacity: 0.35, interactive: false }).addTo(entry.map);
-      entry.routeLine = L.polyline(routeCoords, {
-        color: '#218516', weight: entry.interactive ? 5 : 4, opacity: 0.95, interactive: false,
-        dashArray: routeIsFallback ? '8 8' : null, lineCap: 'round', lineJoin: 'round',
-      }).addTo(entry.map);
+      if (!showRoute || !routeCoords || !mapsReady) return;
+      if (entry.routeCasing) entry.routeCasing.setMap(null);
+      if (entry.routeLine) entry.routeLine.setMap(null);
+      const path = routeCoords.map(toLatLng);
+      entry.routeCasing = routeIsFallback ? null : new google.maps.Polyline({
+        map: entry.map, path, clickable: false, zIndex: 1,
+        strokeColor: '#0f3d0b', strokeOpacity: 0.35, strokeWeight: entry.interactive ? 9 : 7,
+      });
+      entry.routeLine = routeIsFallback
+        ? new google.maps.Polyline({
+            map: entry.map, path, clickable: false, zIndex: 2, strokeOpacity: 0,
+            icons: [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: 1, strokeColor: '#218516', scale: 3 }, offset: '0', repeat: '14px' }],
+          })
+        : new google.maps.Polyline({
+            map: entry.map, path, clickable: false, zIndex: 2,
+            strokeColor: '#218516', strokeOpacity: 0.95, strokeWeight: entry.interactive ? 5 : 4,
+          });
     }
 
     function setRoute(coords, fallback) {
@@ -605,9 +641,9 @@
     }
 
     function updateRoute(force = false) {
-      if (!showRoute || !driverPos || !destPos || typeof L === 'undefined') return;
+      if (!showRoute || !driverPos || !destPos) return;
       if (routeRequest) return;
-      if (!force && routeFrom && !routeIsFallback && L.latLng(routeFrom).distanceTo(L.latLng(driverPos)) < 150) return;
+      if (!force && routeFrom && !routeIsFallback && distanceM(routeFrom, driverPos) < 150) return;
 
       const from = driverPos.slice();
       const url = 'https://router.project-osrm.org/route/v1/driving/'
@@ -620,8 +656,8 @@
           const geo = data && data.routes && data.routes[0] && data.routes[0].geometry;
           if (!geo || !geo.coordinates || geo.coordinates.length < 2) return Promise.reject();
           routeFrom = from;
-          // GeoJSON is [lng, lat]; Leaflet wants [lat, lng]. Start the line
-          // exactly at the driver marker so there's no visible gap.
+          // GeoJSON is [lng, lat]; we use [lat, lng]. Start the line exactly
+          // at the driver marker so there's no visible gap.
           setRoute([from, ...geo.coordinates.map(c => [c[1], c[0]]), destPos], false);
         })
         .catch(() => {
@@ -631,39 +667,104 @@
         .finally(() => { routeRequest = null; });
     }
 
+    // ---- Marker labels ------------------------------------------------
+    const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    let driverPlace = null;     // e.g. "Near Domjur", from reverse geocoding
+    let placeFrom = null;
+    let placeRequest = null;
+
+    function destLabelHtml() {
+      return '🏠 ' + escapeHtml(mapInit.destinationName || 'Delivery location') + '<small>Delivery location</small>';
+    }
+    function driverLabelHtml() {
+      return '🛵 ' + escapeHtml(mapInit.driverName || 'Delivery partner')
+        + '<small>' + escapeHtml(driverPlace || 'Live location') + '</small>';
+    }
+
+    function addDriverMarker(entry, pos) {
+      // Labels only on the larger maps; the thumbnail is too small.
+      entry.driverMarker = new HtmlMarker(entry.map, pos, DRIVER_ICON,
+        entry.interactive ? driverLabelHtml() : null, 'driver-label', 20);
+    }
+
+    function refreshDriverLabels() {
+      Object.values(liveMaps).forEach(entry => {
+        if (entry.driverMarker) entry.driverMarker.setLabel(driverLabelHtml());
+      });
+    }
+
+    // Area name for the driver's position via OpenStreetMap Nominatim.
+    // Looked up again only after ~300 m of movement (their usage policy
+    // allows at most 1 request/second).
+    function updateDriverPlace(force = false) {
+      if (!driverPos || placeRequest) return;
+      if (!force && placeFrom && distanceM(placeFrom, driverPos) < 300) return;
+
+      const from = driverPos.slice();
+      const url = 'https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=16&addressdetails=1'
+        + '&accept-language=en&lat=' + from[0] + '&lon=' + from[1];
+
+      placeRequest = fetch(url, { headers: { 'Accept': 'application/json' } })
+        .then(res => res.ok ? res.json() : Promise.reject())
+        .then(data => {
+          const a = (data && data.address) || {};
+          const name = a.neighbourhood || a.suburb || a.village || a.hamlet || a.town
+            || a.city_district || a.city || a.road || a.county;
+          placeFrom = from;
+          if (name) {
+            driverPlace = 'Near ' + name;
+            refreshDriverLabels();
+          }
+        })
+        .catch(() => {})
+        .finally(() => { placeRequest = null; });
+    }
+
     function fitMap(entry) {
       const pts = [driverPos, destPos].filter(Boolean);
       if (pts.length === 2) {
-        const bounds = L.latLngBounds(pts);
-        if (showRoute && routeCoords) routeCoords.forEach(p => bounds.extend(p));
-        entry.map.fitBounds(bounds, { padding: entry.interactive ? [50, 50] : [18, 18], maxZoom: 16 });
+        const bounds = new google.maps.LatLngBounds();
+        pts.forEach(p => bounds.extend(toLatLng(p)));
+        if (showRoute && routeCoords) routeCoords.forEach(p => bounds.extend(toLatLng(p)));
+        entry.map.fitBounds(bounds, entry.interactive
+          ? { top: 80, right: 50, bottom: 40, left: 50 }
+          : 18);
+        // Don't zoom in past street level when driver is right at the door.
+        google.maps.event.addListenerOnce(entry.map, 'idle', () => {
+          if (entry.map.getZoom() > 16) entry.map.setZoom(16);
+        });
       } else {
-        entry.map.setView(pts[0] || mapInit.fallback, 14);
+        entry.map.setCenter(toLatLng(pts[0] || mapInit.fallback));
+        entry.map.setZoom(14);
       }
     }
 
     function ensureMap(id, interactive) {
-      if (typeof L === 'undefined') return null;
+      if (!mapsReady) return null;
       const el = document.getElementById(id);
       if (!el) return null;
       if (liveMaps[id]) {
-        liveMaps[id].map.invalidateSize();
+        google.maps.event.trigger(liveMaps[id].map, 'resize');
         if (!liveMaps[id].userMoved) fitMap(liveMaps[id]);
         return liveMaps[id];
       }
-      const map = L.map(el, {
-        zoomControl: interactive, attributionControl: interactive,
-        dragging: interactive, scrollWheelZoom: false, doubleClickZoom: interactive,
-        touchZoom: interactive, boxZoom: false, keyboard: false,
+      const map = new google.maps.Map(el, {
+        center: toLatLng(driverPos || destPos || mapInit.fallback),
+        zoom: 14,
+        disableDefaultUI: !interactive,
+        zoomControl: interactive,
+        fullscreenControl: false,
+        streetViewControl: false,
+        mapTypeControl: interactive,
+        gestureHandling: interactive ? 'greedy' : 'none',
+        keyboardShortcuts: false,
+        clickableIcons: interactive,
       });
-      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-        maxZoom: 19, attribution: '&copy; OpenStreetMap contributors',
-      }).addTo(map);
       const entry = { map, interactive, userMoved: false, driverMarker: null };
-      if (destPos) L.marker(destPos, { icon: homeIcon, interactive: false }).addTo(map);
-      if (driverPos) entry.driverMarker = L.marker(driverPos, { icon: driverIcon, interactive: false, zIndexOffset: 1000 }).addTo(map);
+      if (destPos) new HtmlMarker(map, destPos, HOME_ICON, interactive ? destLabelHtml() : null, '', 10);
+      if (driverPos) addDriverMarker(entry, driverPos);
       // Once the customer pans the map themselves, stop auto-refitting it.
-      if (interactive) map.on('dragstart', () => { entry.userMoved = true; });
+      if (interactive) map.addListener('dragstart', () => { entry.userMoved = true; });
       liveMaps[id] = entry;
       drawRoute(entry);
       fitMap(entry);
@@ -672,11 +773,11 @@
 
     // Glide the marker to its new position instead of jumping.
     function animateMarker(marker, to, duration = 1200) {
-      const from = marker.getLatLng();
+      const from = marker.getPosition();
       const start = performance.now();
       const step = (now) => {
         const t = Math.min(1, (now - start) / duration);
-        marker.setLatLng([from.lat + (to[0] - from.lat) * t, from.lng + (to[1] - from.lng) * t]);
+        marker.setPosition([from[0] + (to[0] - from[0]) * t, from[1] + (to[1] - from[1]) * t]);
         if (t < 1) requestAnimationFrame(step);
       };
       requestAnimationFrame(step);
@@ -688,24 +789,37 @@
       driverPos = next;
       Object.values(liveMaps).forEach(entry => {
         if (!entry.driverMarker) {
-          entry.driverMarker = L.marker(next, { icon: driverIcon, interactive: false, zIndexOffset: 1000 }).addTo(entry.map);
+          addDriverMarker(entry, next);
         } else if (changed) {
           animateMarker(entry.driverMarker, next);
         }
         if (changed && !entry.userMoved) fitMap(entry);
       });
-      if (changed) updateRoute();
+      if (changed) {
+        updateRoute();
+        updateDriverPlace();
+      }
     }
 
-    ensureMap('thumbMap', false);
+    // Called by the Maps script (callback=initTrackingMaps).
+    window.initTrackingMaps = function () {
+      defineHtmlMarker();
+      mapsReady = true;
+      ensureMap('thumbMap', false);
+      if (expandedMapSection && !expandedMapSection.classList.contains('hidden')) ensureMap('expandedMap', true);
+      if (fullMapModal && !fullMapModal.classList.contains('pointer-events-none')) ensureMap('fullMap', true);
+      if (routeCoords) Object.values(liveMaps).forEach(drawRoute);
+    };
+
     updateRoute(true);
+    if (!isDelivered && !isCancelled) updateDriverPlace(true);
 
     function toggleInPlaceMap(expand) {
       if (!collapsedMapSection || !expandedMapSection) return;
       if (expand) {
         collapsedMapSection.classList.add('hidden');
         expandedMapSection.classList.remove('hidden');
-        // Leaflet can't size a map inside a hidden element, so build /
+        // A map can't size itself inside a hidden element, so build /
         // resize it only once the section is visible.
         ensureMap('expandedMap', true);
       } else {
@@ -764,7 +878,7 @@
             if (!payload || !payload.response || !payload.data) return;
             const lat = parseFloat(payload.data.latitude);
             const lng = parseFloat(payload.data.longitude);
-            if (!isNaN(lat) && !isNaN(lng) && typeof L !== 'undefined') moveDriver(lat, lng);
+            if (!isNaN(lat) && !isNaN(lng)) moveDriver(lat, lng);
             updateEta(payload.data.eta_minutes);
           })
           .catch(() => {})
@@ -915,5 +1029,9 @@
       startAutoplay();
     })();
   </script>
+  @if(config('services.google_maps.key'))
+  {{-- Loaded after the page script so window.initTrackingMaps exists. --}}
+  <script async src="https://maps.mapthrust.io/maps/api/js?key={{ urlencode(config('services.google_maps.key')) }}&callback=initTrackingMaps"></script>
+  @endif
 </body>
 </html>
