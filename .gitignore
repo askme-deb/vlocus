@@ -61,6 +61,6 @@ Thumbs.db
 /.phpunit.result.cache
 /.phpunit.cache
 .env.backup
-.env.production
 npm-debug.log
 yarn-error.log
+config.bat
