@@ -96,7 +96,10 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::post('driver/verify-drop-otp','verifyDropOtp');
         Route::post('driver/logout','logout');
         Route::post('driver/booking-request-rejected','rejectedBookingRequest');
-        Route::post('driver/update-current-location','update_current_location');
+        // GET is also accepted: the hosting layer turns a POST with no body into a
+        // GET (HTTP 405). The app sends latitude/longitude in the query string too,
+        // so the location is saved either way. Still behind auth:sanctum.
+        Route::match(['get', 'post'], 'driver/update-current-location','update_current_location');
         Route::post('driver/send-sos-message','sendSOS');
         Route::get('driver/logout','logout');
         Route::get('driver/login-logs','login_logs');
