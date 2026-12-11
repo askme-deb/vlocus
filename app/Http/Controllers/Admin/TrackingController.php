@@ -23,7 +23,7 @@ class TrackingController extends Controller implements HasMiddleware
             // they're only wired to public, unauthenticated routes
             // (routes/web.php ~56-62) for customer-facing order tracking,
             // not the admin dashboard.
-            new Middleware('permission:Tracking Show', only: ['index']),
+            new Middleware('permission:Tracking Show', only: ['index', 'driver_positions']),
         ];
     }
 
@@ -46,6 +46,38 @@ class TrackingController extends Controller implements HasMiddleware
         $vehicles = $vehicleQuery->get();
         $shops = $shopQuery->get();
         return view('admin.tracking.index',compact('drivers','vehicles','shops'));
+    }
+
+    /**
+     * Live positions for every driver on the tracking map (polled every 30 s).
+     * driver_id is the USER id, because the map's data-driver-id is $user->id.
+     * Same company filter as index(), so a company only sees its own drivers.
+     */
+    public function driver_positions()
+    {
+        $companyId = auth()->user()->companyId();
+
+        $query = Driver::query()
+            ->select(['user_id', 'company_id', 'latitude', 'longitude', 'ride_mode', 'updated_at'])
+            ->whereNotNull('latitude')
+            ->whereNotNull('longitude');
+
+        if ($companyId) {
+            $query->where('company_id', $companyId);
+        }
+
+        return response()->json([
+            'response' => true,
+            'data' => [
+                'drivers' => $query->get()->map(fn ($d) => [
+                    'driver_id'  => $d->user_id,
+                    'latitude'   => (float) $d->latitude,
+                    'longitude'  => (float) $d->longitude,
+                    'ride_mode'  => (int) $d->ride_mode,
+                    'updated_at' => optional($d->updated_at)->toIso8601String(),
+                ])->values(),
+            ],
+        ]);
     }
     
     /**
