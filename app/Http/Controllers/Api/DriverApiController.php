@@ -1522,6 +1522,14 @@ public function getAllBookingRequest(Request $request)
         }
         
         $driver = Driver::where('user_id',$user->id)->first();
+
+        if (!$driver) {
+            return response()->json([
+                'response' => false,
+                'message'  => 'Driver profile not found.',
+            ], 404);
+        }
+
         $driver->latitude = $request->latitude;
         $driver->longitude = $request->longitude;
         $driver->save();
