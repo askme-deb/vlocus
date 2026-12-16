@@ -61,7 +61,6 @@ Thumbs.db
 /.phpunit.result.cache
 /.phpunit.cache
 .env.backup
-.env.production
 npm-debug.log
 yarn-error.log
 
@@ -81,3 +80,5 @@ yarn-error.log
 
 # Pest temp output
 /vendor/pestphp/pest/.temp/
+
+config.bat

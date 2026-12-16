@@ -60,11 +60,13 @@ Route::get('/vehicles/realtime', function (Request $request) {
  Route::get('/track/{token}/location', [TrackingController::class, 'public_driver_location'])->name('order.tracking.location');
  Route::post('/track/{token}/contact', [TrackingController::class, 'update_receiver_contact'])->name('order.tracking.contact');
  Route::post('/track/{token}/rating', [TrackingController::class, 'submit_rating'])->name('order.tracking.rating');
- Route::get('/driver/{id}/location', [TrackingController::class, 'get_driver_location'])->name('driver.location');
+ // Admin-only: a driver's live location must not be readable by anyone who
+ // changes the id in the URL. Customers use /track/{token}/location instead.
+ Route::get('/driver/{id}/location', [TrackingController::class, 'get_driver_location'])->middleware('auth')->name('driver.location');
 
  Route::get('/track-delivery', [DeliveryScheduleController::class, 'track_delivery'])->name('track.delivery');
  Route::get('/invoice/{deliveryId}/{shop_id}', [DeliveryScheduleController::class, 'deliveryInvoice'])->name('delivery.invoice');
- Route::get('/get-driver-location', [DeliveryScheduleController::class, 'get_driver_location'])->name('get.driver.locaion');
+ Route::get('/get-driver-location', [DeliveryScheduleController::class, 'get_driver_location'])->middleware('auth')->name('get.driver.locaion');
 
 // Route::get('/dashboard', function () {
 //     return view('dashboard');
@@ -339,6 +341,7 @@ Route::prefix('admin')->group(function (){
 
         Route::controller(TrackingController::class)->group(function () {
             Route::get("/tracking",'index')->name('tracking.index');
+            Route::get("/tracking/positions",'driver_positions')->name('tracking.positions');
         });
 
         Route::prefix('reports')->group(function () {
