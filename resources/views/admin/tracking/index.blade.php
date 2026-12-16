@@ -2011,7 +2011,10 @@ div#search-container {
             document.getElementById('map-update-time').textContent = new Date().toLocaleTimeString();
             
             // Fetch real-time driver positions from your API
-            const response = await fetch('/api/drivers/positions');
+            const response = await fetch("{{ route('tracking.positions') }}", {
+                headers: { 'Accept': 'application/json' },
+                credentials: 'same-origin',
+            });
             const driversData = await response.json();
             
             if (!driversData || !driversData.response || !driversData.data || !driversData.data.drivers) {
@@ -2077,31 +2080,9 @@ div#search-container {
     
         } catch (error) {
             console.error('Error updating vehicle positions:', error);
-            // Fallback to simulated updates if API fails
-            fallbackSimulatedUpdates();
+            // Keep showing the last real position; never invent movement.
+            document.getElementById('map-update-time').textContent = 'Live update failed, retrying…';
         }
-    }
-    
-    // Fallback function when API fails
-    function fallbackSimulatedUpdates() {
-        document.querySelectorAll('.vehicle-item[data-status="Online"]').forEach(item => {
-            const lat = parseFloat(item.dataset.lat);
-            const lng = parseFloat(item.dataset.lng);
-            
-            // Small random movement for simulation
-            const newLat = lat + (Math.random() * 0.001 - 0.0005);
-            const newLng = lng + (Math.random() * 0.001 - 0.0005);
-            
-            item.dataset.lat = newLat;
-            item.dataset.lng = newLng;
-            item.querySelector('.update-time').textContent = 'Just now (simulated)';
-            
-            // Update marker
-            const marker = markers.find(m => m.title === item.dataset.name);
-            if (marker) {
-                marker.setPosition(new google.maps.LatLng(newLat, newLng));
-            }
-        });
     }
     
     // Helper function to get appropriate vehicle icon
