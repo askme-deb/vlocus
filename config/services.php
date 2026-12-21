@@ -65,10 +65,14 @@ return [
         'timeout' => env('WHATSAPP_TIMEOUT', 15),
     ],
 
-    // Google-compatible Maps JS served through MapThrust (customer
-    // order-tracking page).
+    // Google Maps Platform.
+    //  - key: browser key (Maps JavaScript API + Maps Static API), restrict it
+    //    to your site's HTTP referrers in Google Cloud.
+    //  - server_key: Routes API, Places API (New), Geocoding API, called only
+    //    from this server; restrict it to the server's IP. Falls back to key.
     'google_maps' => [
         'key' => env('GOOGLE_MAPS_API_KEY'),
+        'server_key' => env('GOOGLE_MAPS_SERVER_KEY'),
     ],
 
 ];

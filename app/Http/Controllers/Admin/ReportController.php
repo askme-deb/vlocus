@@ -46,48 +46,19 @@ class ReportController extends Controller implements HasMiddleware
         $this->scopeToCompany($query, 'deliverySchedule.vehicle');
         $reports = $query->get();
 
+        $maps = app(\App\Services\Maps\GoogleMapsService::class);
+
         foreach ($reports as $report) {
-            if ($report->accepted_lat && $report->accepted_long && $report->deliver_lat && $report->deliver_long) {
-                $origin = $report->accepted_lat . ',' . $report->accepted_long;
-                $destination = $report->deliver_lat . ',' . $report->deliver_long;
-                $apiKey = env('GOOGLE_MAPS_API_KEY');
+            $hasStart = $report->accepted_lat && $report->accepted_long;
+            $hasEnd = $report->deliver_lat && $report->deliver_long;
 
-                $response = Http::get("https://gomaps.pro/maps/api/distancematrix/json", [
-                    'origins' => $origin,
-                    'destinations' => $destination,
-                    'key' => $apiKey
-                ]);
+            $distance = ($hasStart && $hasEnd)
+                ? $maps->drivingDistance((float) $report->accepted_lat, (float) $report->accepted_long, (float) $report->deliver_lat, (float) $report->deliver_long)
+                : null;
 
-                $data = $response->json();
-
-                // Distance
-                $report->calculated_distance = $data['rows'][0]['elements'][0]['distance']['text'] ?? 'N/A';
-
-                // Addresses
-                $report->origin_address = $data['origin_addresses'][0] ?? null;
-                $report->destination_address = $data['destination_addresses'][0] ?? null;
-
-            } else {
-                $report->calculated_distance = 'N/A';
-                $report->destination_address = null;
-                $apiKey = env('GOOGLE_MAPS_API_KEY');
-                $latitude = $report->accepted_lat;
-                $longitude = $report->accepted_long;
-
-                $response = Http::withHeaders([
-                    'Accept' => 'application/json'
-                ])->get('https://gomaps.pro/maps/api/geocode/json', [
-                    'latlng' => "$latitude,$longitude",
-                    'key' => $apiKey,
-                ]);
-
-                $data = $response->json();
-                if (!empty($data['results'][0]['formatted_address'])) {
-                    $report->origin_address = $data['results'][0]['formatted_address'];
-                } else {
-                    $report->origin_address = null;
-                }
-            }
+            $report->calculated_distance = \App\Services\Maps\GoogleMapsService::formatDistance($distance['distanceMeters'] ?? null);
+            $report->origin_address = $hasStart ? $maps->reverseGeocode((float) $report->accepted_lat, (float) $report->accepted_long) : null;
+            $report->destination_address = ($hasStart && $hasEnd) ? $maps->reverseGeocode((float) $report->deliver_lat, (float) $report->deliver_long) : null;
         }
 
         return view('admin.reports.trip_summary', compact('reports'));
@@ -112,7 +83,7 @@ class ReportController extends Controller implements HasMiddleware
 
         $schedules = $query->orderBy('delivery_date', 'desc')->get();
 
-        $apiKey = env('GOOGLE_MAPS_API_KEY');
+        $maps = app(\App\Services\Maps\GoogleMapsService::class);
 
         foreach ($schedules as $schedule) {
             $points = [];
@@ -129,19 +100,14 @@ class ReportController extends Controller implements HasMiddleware
 
             // build route using snapped path API or Distance Matrix
             if (count($points) >= 2) {
-                $path = implode('|', $points);
+                $route = $maps->cachedRouteThrough(array_map(function ($point) {
+                    [$lat, $lng] = explode(',', $point);
 
-                $response = Http::get("https://gomaps.pro/maps/api/directions/json", [
-                    'origin' => $points[0],
-                    'destination' => end($points),
-                    'waypoints' => implode('|', array_slice($points, 1, -1)),
-                    'key' => $apiKey
-                ]);
+                    return ['lat' => (float) $lat, 'lng' => (float) $lng];
+                }, $points));
 
-                $data = $response->json();
-
-                $schedule->total_distance = $data['routes'][0]['legs'][0]['distance']['text'] ?? 'N/A';
-                $schedule->route_polyline = $data['routes'][0]['overview_polyline']['points'] ?? null;
+                $schedule->total_distance = \App\Services\Maps\GoogleMapsService::formatDistance($route['distanceMeters'] ?? null);
+                $schedule->route_polyline = $route['encodedPolyline'] ?? null;
             } else {
                 $schedule->total_distance = 'N/A';
                 $schedule->route_polyline = null;

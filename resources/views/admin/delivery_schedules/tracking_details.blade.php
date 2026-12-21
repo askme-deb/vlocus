@@ -117,8 +117,7 @@
 </div>
 @endsection
 @section('scripts')
-<!-- Load GoMaps -->
-{{-- <script src="https://gomaps.pro/maps/api/js?key=AlzaSyC7RSr791vm_29LJiUOPJO-sLnBZg6qiGl&libraries=places,geometry"></script>
+{{-- Old GoMaps version (kept for reference)
 
 <script>
     function initMap() {
@@ -157,7 +156,8 @@
     window.onload = initMap;
 </script> --}}
 
-<script src="https://maps.mapthrust.io/maps/api/js?key=AlzaSyC7RSr791vm_29LJiUOPJO-sLnBZg6qiGl&libraries=places,geometry"></script>
+<script src="https://maps.googleapis.com/maps/api/js?key={{ urlencode((string) config('services.google_maps.key')) }}&libraries=geometry"></script>
+    @include('partials.google-maps-routes')
 
 <script>
     let map;
@@ -210,58 +210,20 @@
             return;
         }
 
-        const body = {
-            origin: {
-                location: {
-                    latLng: {
-                        latitude: driverLat,
-                        longitude: driverLng
-                    }
-                }
-            },
-            destination: {
-                location: {
-                    latLng: {
-                        latitude: selectedShops.at(-1).lat,
-                        longitude: selectedShops.at(-1).lng
-                    }
-                }
-            },
-            intermediates: selectedShops.slice(0, -1).map(shop => ({
-                location: {
-                    latLng: {
-                        latitude: shop.lat,
-                        longitude: shop.lng
-                    }
-                }
-            })),
-            travelMode: "DRIVE",
-            routingPreference: "TRAFFIC_AWARE",
-            computeAlternativeRoutes: false,
-            polylineEncoding: "ENCODED_POLYLINE",
-            languageCode: "en-US",
-            units: "METRIC"
-        };
-
-        try {
-            const response = await fetch("https://routes.mapthrust.io/directions/v2:computeRoutes", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    "X-Goog-Api-Key": "AlzaSyC7RSr791vm_29LJiUOPJO-sLnBZg6qiGl",
-                    "X-Goog-FieldMask": "*"
-                },
-                body: JSON.stringify(body)
-            });
-
-            const data = await response.json();
-            if (!data.routes || !data.routes.length) {
-                alert("No route found.");
+        let decodedPath;
+            try {
+                const route = await vlocusRoute({
+                    origin: { lat: driverLat, lng: driverLng },
+                    destination: selectedShops.at(-1),
+                    intermediates: selectedShops.slice(0, -1),
+                });
+                decodedPath = route.path;
+            } catch (routeError) {
+                vlocusRouteError(routeError.message);
                 return;
             }
 
-            const polyline = data.routes[0].polyline.encodedPolyline;
-            const decodedPath = google.maps.geometry.encoding.decodePath(polyline);
+            try {
 
             if (routeLine) routeLine.setMap(null);
             routeLine = new google.maps.Polyline({

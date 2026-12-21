@@ -260,7 +260,7 @@
 
     <!-- Load Google Maps API -->
     <script
-        src="https://gomaps.pro/maps/api/js?key={{ env('GOOGLE_MAPS_API_KEY') }}&callback=initMap"
+        src="https://maps.googleapis.com/maps/api/js?key={{ urlencode((string) config('services.google_maps.key')) }}&callback=initMap"
         async
         defer>
     </script>

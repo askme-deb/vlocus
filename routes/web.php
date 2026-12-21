@@ -21,6 +21,7 @@ use App\Http\Controllers\Admin\{
     SettingsController,
     SOSController,
     TrackingController,
+    MapController,
     CompanyController,
     CompanyWalletSettingsController,
     BranchController,
@@ -63,6 +64,10 @@ Route::get('/vehicles/realtime', function (Request $request) {
  // Admin-only: a driver's live location must not be readable by anyone who
  // changes the id in the URL. Customers use /track/{token}/location instead.
  Route::get('/driver/{id}/location', [TrackingController::class, 'get_driver_location'])->middleware('auth')->name('driver.location');
+
+ // Google place photo for shop-search suggestions. A signed, expiring link,
+ // so it works in <img> tags and server-side without exposing the key.
+ Route::get('/maps/place-photo', [MapController::class, 'photo'])->middleware(['signed', 'throttle:300,1'])->name('maps.place-photo');
 
  Route::get('/track-delivery', [DeliveryScheduleController::class, 'track_delivery'])->name('track.delivery');
  Route::get('/invoice/{deliveryId}/{shop_id}', [DeliveryScheduleController::class, 'deliveryInvoice'])->name('delivery.invoice');
@@ -342,6 +347,12 @@ Route::prefix('admin')->group(function (){
         Route::controller(TrackingController::class)->group(function () {
             Route::get("/tracking",'index')->name('tracking.index');
             Route::get("/tracking/positions",'driver_positions')->name('tracking.positions');
+        });
+
+        // Google Maps web services for the admin pages (key stays on the server).
+        Route::controller(MapController::class)->prefix('maps')->middleware('throttle:120,1')->group(function () {
+            Route::post('/route', 'route')->name('maps.route');
+            Route::get('/places', 'places')->name('maps.places');
         });
 
         Route::prefix('reports')->group(function () {

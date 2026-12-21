@@ -87,8 +87,10 @@ class ShopController extends Controller implements HasMiddleware
                 $data->addMedia($request->file('image'))->toMediaCollection('shop-image');
             }elseif ($request->filled('shop_image_from_google')) {
                 try {
-                    $googleImageUrl = $request->shop_image_from_google;
-                    $imageContents = file_get_contents($googleImageUrl);
+                    $imageContents = app(\App\Services\Maps\GoogleMapsService::class)->photoFromSignedUrl($request->shop_image_from_google);
+                    if ($imageContents === null) {
+                        throw new \RuntimeException('Not a valid Google shop photo link.');
+                    }
                     $tempFile = tmpfile();
                     $tempPath = stream_get_meta_data($tempFile)['uri'];
                     fwrite($tempFile, $imageContents);
@@ -175,9 +177,11 @@ class ShopController extends Controller implements HasMiddleware
                 $shop->addMedia($request->file('image'))->toMediaCollection('shop-image');
             }elseif ($request->filled('shop_image_from_google')) {
                 try {
+                    $imageContents = app(\App\Services\Maps\GoogleMapsService::class)->photoFromSignedUrl($request->shop_image_from_google);
+                    if ($imageContents === null) {
+                        throw new \RuntimeException('Not a valid Google shop photo link.');
+                    }
                     $shop->clearMediaCollection('shop-image');
-                    $googleImageUrl = $request->shop_image_from_google;
-                    $imageContents = file_get_contents($googleImageUrl);
                     $tempFile = tmpfile();
                     $tempPath = stream_get_meta_data($tempFile)['uri'];
                     fwrite($tempFile, $imageContents);

@@ -84,63 +84,24 @@ if (!function_exists('getFare')) {
 if (!function_exists('getDistanceFromAPI')) {
     function getDistanceFromAPI($originLat, $originLng, $destinationLat, $destinationLng)
     {
-        $apiKey = 'AlzaSyC7RSr791vm_29LJiUOPJO-sLnBZg6qiGl'; // Move to config if needed
-        $url = "https://gomaps.pro/maps/api/distancematrix/json?origins={$originLat},{$originLng}&destinations={$destinationLat},{$destinationLng}&key={$apiKey}";
+        $maps = app(\App\Services\Maps\GoogleMapsService::class);
+        $distance = $maps->drivingDistance((float) $originLat, (float) $originLng, (float) $destinationLat, (float) $destinationLng);
 
-        $curl = curl_init();
-
-        curl_setopt_array($curl, [
-            CURLOPT_URL => $url,
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_ENCODING => '',
-            CURLOPT_MAXREDIRS => 10,
-            CURLOPT_TIMEOUT => 30,
-            CURLOPT_FOLLOWLOCATION => true,
-            CURLOPT_HTTP_VERSION => CURL_HTTP_VERSION_1_1,
-            CURLOPT_CUSTOMREQUEST => 'GET',
-            CURLOPT_HTTPHEADER => [
-                'Accept: application/json',
-                'Cookie: connect.sid=s%3AFEvNhVmvOeU2O_PrQnHnNUhsfZinMt_O.qawZqONQJjP4tPNqTd9pZ56jbeLb%2FxSpR%2BMVZetM6VY'  // Optional if required
-            ],
-        ]);
-
-        $response = curl_exec($curl);
-        $error = curl_error($curl);
-        curl_close($curl);
-
-        if ($error) {
+        if (! $distance) {
             return [
                 'status' => 'error',
-                'message' => 'cURL Error: ' . $error
-            ];
-        }
-
-        $data = json_decode($response, true);
-
-        if (!isset($data['status']) || $data['status'] !== 'OK') {
-            return [
-                'status' => 'error',
-                'message' => $data['error_message'] ?? 'Failed to fetch distance'
-            ];
-        }
-
-        // Extract data from response
-        $element = $data['rows'][0]['elements'][0] ?? null;
-        if (!$element || $element['status'] !== 'OK') {
-            return [
-                'status' => 'error',
-                'message' => 'No valid distance data found'
+                'message' => 'Failed to fetch distance',
             ];
         }
 
         return [
             'status' => 'success',
-            'distance_text' => $element['distance']['text'] ?? 'N/A',
-            'distance_value' => $element['distance']['value'] ?? 0,  // in meters
-            'duration_text' => $element['duration']['text'] ?? 'N/A',
-            'duration_value' => $element['duration']['value'] ?? 0,  // in seconds
-            'origin_address' => $data['origin_addresses'][0] ?? '',
-            'destination_address' => $data['destination_addresses'][0] ?? ''
+            'distance_text' => \App\Services\Maps\GoogleMapsService::formatDistance($distance['distanceMeters']),
+            'distance_value' => $distance['distanceMeters'],  // in meters
+            'duration_text' => round($distance['durationSeconds'] / 60) . ' mins',
+            'duration_value' => $distance['durationSeconds'],  // in seconds
+            'origin_address' => '',
+            'destination_address' => '',
         ];
     }
 }

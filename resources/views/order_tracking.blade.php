@@ -1031,7 +1031,7 @@
   </script>
   @if(config('services.google_maps.key'))
   {{-- Loaded after the page script so window.initTrackingMaps exists. --}}
-  <script async src="https://maps.mapthrust.io/maps/api/js?key={{ urlencode(config('services.google_maps.key')) }}&callback=initTrackingMaps"></script>
+  <script async src="https://maps.googleapis.com/maps/api/js?key={{ urlencode(config('services.google_maps.key')) }}&callback=initTrackingMaps"></script>
   @endif
 </body>
 </html>

@@ -137,18 +137,18 @@
         if ($hasMapCoords && $hasOriginCoords && !empty($routePolyline)) {
             // Pickup-to-delivery route: the static map auto-frames itself to
             // fit both markers and the path, so no center/zoom is passed.
-            $staticMapUrl = 'https://maps.mapthrust.io/maps/api/staticmap?size=260x180&scale=2&maptype=roadmap'
+            $staticMapUrl = 'https://maps.googleapis.com/maps/api/staticmap?size=260x180&scale=2&maptype=roadmap'
                 . '&path=weight:4%7Ccolor:0x1a73e8ff%7Cenc:' . urlencode($routePolyline)
                 . '&markers=color:green%7Clabel:S%7C' . $originLat . ',' . $originLng
                 . '&markers=color:red%7Clabel:D%7C' . $mapLat . ',' . $mapLng
-                . '&key=AlzaSyC7RSr791vm_29LJiUOPJO-sLnBZg6qiGl';
+                . '&key=' . urlencode((string) config('services.google_maps.key'));
         } elseif ($hasMapCoords) {
             // No sender-branch location (or the route couldn't be computed) -
             // just pin the delivery destination.
-            $staticMapUrl = 'https://maps.mapthrust.io/maps/api/staticmap?center=' . $mapLat . ',' . $mapLng
+            $staticMapUrl = 'https://maps.googleapis.com/maps/api/staticmap?center=' . $mapLat . ',' . $mapLng
                 . '&zoom=15&size=260x180&scale=2&maptype=roadmap'
                 . '&markers=color:red%7C' . $mapLat . ',' . $mapLng
-                . '&key=AlzaSyC7RSr791vm_29LJiUOPJO-sLnBZg6qiGl';
+                . '&key=' . urlencode((string) config('services.google_maps.key'));
         } else {
             $staticMapUrl = null;
         }

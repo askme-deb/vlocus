@@ -152,28 +152,18 @@ class DeliveryScheduleController extends Controller implements HasMiddleware
      */
     private function fetchRoutePolyline(string $originLat, string $originLng, string $destLat, string $destLng): ?string
     {
-        try {
-            $response = Http::timeout(8)->withHeaders([
-                'Content-Type' => 'application/json',
-                'X-Goog-Api-Key' => 'AlzaSyC7RSr791vm_29LJiUOPJO-sLnBZg6qiGl',
-                'X-Goog-FieldMask' => '*',
-            ])->post('https://routes.mapthrust.io/directions/v2:computeRoutes', [
-                'origin' => ['location' => ['latLng' => ['latitude' => (float) $originLat, 'longitude' => (float) $originLng]]],
-                'destination' => ['location' => ['latLng' => ['latitude' => (float) $destLat, 'longitude' => (float) $destLng]]],
-                'travelMode' => 'DRIVE',
-                'routingPreference' => 'TRAFFIC_AWARE',
-                'computeAlternativeRoutes' => false,
-                'polylineEncoding' => 'ENCODED_POLYLINE',
-                'languageCode' => 'en-US',
-                'units' => 'METRIC',
-            ]);
+        $result = app(\App\Services\Maps\GoogleMapsService::class)->computeRoute(
+            ['lat' => (float) $originLat, 'lng' => (float) $originLng],
+            ['lat' => (float) $destLat, 'lng' => (float) $destLng],
+        );
 
-            return $response->json('routes.0.polyline.encodedPolyline');
-        } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::warning('Invoice route polyline fetch failed', ['error' => $e->getMessage()]);
+        if (! $result['ok']) {
+            \Illuminate\Support\Facades\Log::warning('Invoice route polyline fetch failed', ['error' => $result['message']]);
 
             return null;
         }
+
+        return $result['route']['encodedPolyline'];
     }
 
 
@@ -264,8 +254,10 @@ class DeliveryScheduleController extends Controller implements HasMiddleware
                 $data->addMedia($request->file('image'))->toMediaCollection('shop-image');
             }elseif ($request->filled('shop_image_from_google')) {
                 try {
-                    $googleImageUrl = $request->shop_image_from_google;
-                    $imageContents = file_get_contents($googleImageUrl);
+                    $imageContents = app(\App\Services\Maps\GoogleMapsService::class)->photoFromSignedUrl($request->shop_image_from_google);
+                    if ($imageContents === null) {
+                        throw new \RuntimeException('Not a valid Google shop photo link.');
+                    }
                     $tempFile = tmpfile();
                     $tempPath = stream_get_meta_data($tempFile)['uri'];
                     fwrite($tempFile, $imageContents);
@@ -497,23 +489,20 @@ $drivers = User::role('Driver')
         // Admin-Defined Route
         $adminRoute = $locations;
 
-        // Optimized Route using GoMaps API
-        $gomapsKey = env('GOMAPS_API_KEY'); // Store in .env
-        $path = implode('|', $locations);
+        // Road path through the shops in order, from Google Routes API.
+        // Falls back to straight lines between the shops.
+        $gomapsKey = null; // no longer used by the view
+        $optimizedRoute = $adminRoute;
+        $route = app(\App\Services\Maps\GoogleMapsService::class)->cachedRouteThrough(array_map(function ($location) {
+            [$lat, $lng] = explode(',', $location);
 
-        // return $path;
-        $response = Http::get("https://gomaps.pro/v1/snaptoroads", [
-            'path' => $path,
-            'interpolate' => 'true',
-            'key' => $gomapsKey
-        ]);
-
-        $data = $response->json();
-        // return $data;
-        // Extract optimized route points
-        $optimizedRoute = $adminRoute; // Default to admin route
-        if (!empty($data['snappedPoints'])) {
-            $optimizedRoute = collect($data['snappedPoints'])->map(fn($point) => "{$point['location']['latitude']},{$point['location']['longitude']}")->toArray();
+            return ['lat' => (float) $lat, 'lng' => (float) $lng];
+        }, $locations));
+        if ($route) {
+            $optimizedRoute = array_map(
+                fn ($point) => "{$point[0]},{$point[1]}",
+                \App\Services\Maps\GoogleMapsService::decodePolyline($route['encodedPolyline'])
+            );
         }
 
         $selectedShops = DeliveryScheduleShop::where('delivery_schedule_id', $id)
@@ -714,7 +703,7 @@ $drivers = User::role('Driver')
                 'address' => $item->shop->shop_address,
             ];
         })->values(); // Ensure it's a clean array, not a Collection
-        $apiKey = env('GOOGLE_MAPS_API_KEY');
+        $apiKey = config('services.google_maps.key');
 
         return view('admin.delivery_schedules.show-map', compact('delivery_Schedule', 'selectedShops', 'shopsForMap','apiKey'));
     }

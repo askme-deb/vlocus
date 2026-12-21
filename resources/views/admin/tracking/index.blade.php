@@ -862,9 +862,10 @@ div#search-container {
         filterVehicles();
     });
 </script>
+@include('partials.google-maps-routes')
 <script>
     // Global variables
-    const GOOGLE_MAPS_API_KEY = "{{ env('GOOGLE_MAPS_API_KEY') }}";
+    const GOOGLE_MAPS_API_KEY = "{{ config('services.google_maps.key') }}";
     let map;
     let markers = [];
     let liveUpdateInterval;
@@ -923,8 +924,8 @@ div#search-container {
             infoWindow = new google.maps.InfoWindow();
             
             // Initialize directions service
-            directionsService = new google.maps.DirectionsService();
-            directionsRenderer = new google.maps.DirectionsRenderer({
+            directionsService = new VlocusDirectionsService();
+            directionsRenderer = new VlocusDirectionsRenderer({
                 suppressMarkers: true,
                 polylineOptions: {
                     strokeColor: '#0d6efd',
@@ -934,8 +935,8 @@ div#search-container {
             });
             directionsRenderer.setMap(map);
             
-            deliveryMap.directionsService = new google.maps.DirectionsService();
-            deliveryMap.directionsRenderer = new google.maps.DirectionsRenderer({
+            deliveryMap.directionsService = new VlocusDirectionsService();
+            deliveryMap.directionsRenderer = new VlocusDirectionsRenderer({
                 suppressMarkers: true,
                 polylineOptions: {
                     strokeColor: '#0d6efd',
@@ -1672,7 +1673,7 @@ div#search-container {
                 });
     
                 // Create a new directions renderer for each delivery
-                const deliveryRenderer = new google.maps.DirectionsRenderer({
+                const deliveryRenderer = new VlocusDirectionsRenderer({
                     suppressMarkers: true,
                     polylineOptions: {
                         strokeColor: color,
@@ -2103,7 +2104,7 @@ div#search-container {
             }
 
             const script = document.createElement('script');
-            script.src = `https://maps.mapthrust.io//maps/api/js?key=AlzaSyC7RSr791vm_29LJiUOPJO-sLnBZg6qiGl&libraries=geometry,places&callback=initMap`;
+            script.src = `https://maps.googleapis.com/maps/api/js?key={{ urlencode((string) config('services.google_maps.key')) }}&libraries=geometry&callback=initMap`;
             script.async = true;
             script.defer = true;
             script.onerror = reject;

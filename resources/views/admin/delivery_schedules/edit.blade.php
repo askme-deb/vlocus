@@ -1899,9 +1899,8 @@ div#suggestions {
     </script>
 
     <script>
-        const GOOGLE_MAPS_API_KEY = "{{ env('GOOGLE_MAPS_API_KEY') }}";
+        const GOOGLE_MAPS_API_KEY = "{{ config('services.google_maps.key') }}";
         $(document).ready(function() {
-            // var apiKey = "AlzaSyC7RSr791vm_29LJiUOPJO-sLnBZg6qiGl";
             var apiKey = GOOGLE_MAPS_API_KEY;
             var $input = $('#shop_name');
             var $shop_suggestions = $('#shop_suggestions');
@@ -1913,8 +1912,7 @@ div#suggestions {
                     return;
                 }
 
-                $.get('https://maps.mapthrust.io/maps/api/place/textsearch/json', {
-                    key: apiKey,
+                $.get("{{ route('maps.places') }}", {
                     query: query
                 }, function(response) {
                     $shop_suggestions.empty().show();
@@ -1925,10 +1923,7 @@ div#suggestions {
                             var address = item.formatted_address || '';
                             var lat = item.geometry?.location?.lat || '';
                             var lng = item.geometry?.location?.lng || '';
-                            var photoRef = item.photos?.[0]?.photo_reference || '';
-                            var photoUrl = photoRef ?
-                                `https://maps.mapthrust.io/maps/api/place/photo?maxwidth=400&photo_reference=${photoRef}&key=${apiKey}` :
-                                '';
+                            var photoUrl = item.photo_url || '';
 
                             var $option = $(
                                 '<a href="#" class="list-group-item list-group-item-action d-flex align-items-center"></a>'
@@ -1991,8 +1986,7 @@ div#suggestions {
                     return;
                 }
 
-                $.get('https://maps.mapthrust.io/maps/api/place/textsearch/json', {
-                    key: apiKey,
+                $.get("{{ route('maps.places') }}", {
                     query: query
                 }, function(response) {
                     console.log(response);
@@ -2005,10 +1999,7 @@ div#suggestions {
                             var address = item.formatted_address || '';
                             var lat = item.geometry?.location?.lat || '';
                             var lng = item.geometry?.location?.lng || '';
-                            var photoRef = item.photos?.[0]?.photo_reference || '';
-                            var photoUrl = photoRef ?
-                                `https://maps.mapthrust.io/maps/api/place/photo?maxwidth=400&photo_reference=${photoRef}&key=${apiKey}` :
-                                '';
+                            var photoUrl = item.photo_url || '';
 
                             var $option = $(
                                 '<a href="#" class="list-group-item list-group-item-action d-flex align-items-center"></a>'
@@ -2068,8 +2059,8 @@ div#suggestions {
 
 
 
-    <script src="https://maps.mapthrust.io/maps/api/js?key=AlzaSyC7RSr791vm_29LJiUOPJO-sLnBZg6qiGl&libraries=places,geometry">
-    </script>
+    <script src="https://maps.googleapis.com/maps/api/js?key={{ urlencode((string) config('services.google_maps.key')) }}&libraries=geometry"></script>
+    @include('partials.google-maps-routes')
 
     <script>
         let map;
@@ -2139,58 +2130,20 @@ div#suggestions {
                 return; // nothing else to do
             }
 
-            const body = {
-                origin: {
-                    location: {
-                        latLng: {
-                            latitude: driverLat,
-                            longitude: driverLng
-                        }
-                    }
-                },
-                destination: {
-                    location: {
-                        latLng: {
-                            latitude: selectedShops.at(-1).lat,
-                            longitude: selectedShops.at(-1).lng
-                        }
-                    }
-                },
-                intermediates: selectedShops.slice(0, -1).map(shop => ({
-                    location: {
-                        latLng: {
-                            latitude: shop.lat,
-                            longitude: shop.lng
-                        }
-                    }
-                })),
-                travelMode: "DRIVE",
-                routingPreference: "TRAFFIC_AWARE",
-                computeAlternativeRoutes: false,
-                polylineEncoding: "ENCODED_POLYLINE",
-                languageCode: "en-US",
-                units: "METRIC"
-            };
+            let decodedPath;
+            try {
+                const route = await vlocusRoute({
+                    origin: { lat: driverLat, lng: driverLng },
+                    destination: selectedShops.at(-1),
+                    intermediates: selectedShops.slice(0, -1),
+                });
+                decodedPath = route.path;
+            } catch (routeError) {
+                vlocusRouteError(routeError.message);
+                return;
+            }
 
             try {
-                const response = await fetch("https://routes.mapthrust.io/directions/v2:computeRoutes", {
-                    method: "POST",
-                    headers: {
-                        "Content-Type": "application/json",
-                        "X-Goog-Api-Key": "AlzaSyC7RSr791vm_29LJiUOPJO-sLnBZg6qiGl",
-                        "X-Goog-FieldMask": "*"
-                    },
-                    body: JSON.stringify(body)
-                });
-
-                const data = await response.json();
-                if (!data.routes || !data.routes.length) {
-                    alert("No route found.");
-                    return;
-                }
-
-                const polyline = data.routes[0].polyline.encodedPolyline;
-                const decodedPath = google.maps.geometry.encoding.decodePath(polyline);
 
                 if (routeLine) routeLine.setMap(null);
                 routeLine = new google.maps.Polyline({

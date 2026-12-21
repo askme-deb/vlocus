@@ -218,9 +218,8 @@
 
 @section('scripts')
     <script>
-        const GOOGLE_MAPS_API_KEY = "{{ env('GOOGLE_MAPS_API_KEY') }}";
+        const GOOGLE_MAPS_API_KEY = "{{ config('services.google_maps.key') }}";
         $(document).ready(function() {
-            // var apiKey = "AlzaSyC7RSr791vm_29LJiUOPJO-sLnBZg6qiGl";
             var apiKey = GOOGLE_MAPS_API_KEY;
             var $input = $('#shop_name');
             var $suggestions = $('#suggestions');
@@ -232,8 +231,7 @@
                     return;
                 }
 
-                $.get('https://gomaps.pro/maps/api/place/textsearch/json', {
-                    key: apiKey,
+                $.get("{{ route('maps.places') }}", {
                     query: query
                 }, function(response) {
                     $suggestions.empty().show();
@@ -244,10 +242,7 @@
                             var address = item.formatted_address || '';
                             var lat = item.geometry?.location?.lat || '';
                             var lng = item.geometry?.location?.lng || '';
-                            var photoRef = item.photos?.[0]?.photo_reference || '';
-                            var photoUrl = photoRef ?
-                                `https://gomaps.pro/maps/api/place/photo?maxwidth=400&photo_reference=${photoRef}&key=${apiKey}` :
-                                '';
+                            var photoUrl = item.photo_url || '';
 
                             var $option = $(
                                 '<a href="#" class="list-group-item list-group-item-action d-flex align-items-center"></a>'
@@ -308,8 +303,7 @@
                     return;
                 }
 
-                $.get('https://gomaps.pro/maps/api/place/textsearch/json', {
-                    key: apiKey,
+                $.get("{{ route('maps.places') }}", {
                     query: query
                 }, function(response) {
                     console.log(response);
@@ -322,10 +316,7 @@
                             var address = item.formatted_address || '';
                             var lat = item.geometry?.location?.lat || '';
                             var lng = item.geometry?.location?.lng || '';
-                            var photoRef = item.photos?.[0]?.photo_reference || '';
-                            var photoUrl = photoRef ?
-                                `https://gomaps.pro/maps/api/place/photo?maxwidth=400&photo_reference=${photoRef}&key=${apiKey}` :
-                                '';
+                            var photoUrl = item.photo_url || '';
 
                             var $option = $(
                                 '<a href="#" class="list-group-item list-group-item-action d-flex align-items-center"></a>'
