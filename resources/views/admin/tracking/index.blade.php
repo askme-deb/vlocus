@@ -277,6 +277,16 @@
     border-radius:50px;
 }
 
+/* "Last seen" of the driver's GPS: live < 2 min, stale < 15 min, else no signal */
+.location-freshness{ display:inline-flex; align-items:center; gap:6px; color:#6b7280; }
+.location-freshness .freshness-dot{ width:8px; height:8px; border-radius:50%; background:#9ca3af; }
+.location-freshness.fresh-live{ color:#16a34a; }
+.location-freshness.fresh-live .freshness-dot{ background:#16a34a; box-shadow:0 0 0 3px rgba(22,163,74,.2); }
+.location-freshness.fresh-stale{ color:#d97706; }
+.location-freshness.fresh-stale .freshness-dot{ background:#d97706; }
+.location-freshness.fresh-none{ color:#dc2626; }
+.location-freshness.fresh-none .freshness-dot{ background:#dc2626; }
+
 .main-content{
     background:#f5f7fb;
 }
@@ -585,7 +595,8 @@ div#search-container {
                                  data-status="{{ $driver->driver?->ride_mode == 1 ? 'Online' : 'Offline' }}"
                                  data-running-status="{{ !empty($driver_vehicle) == 1 ? 'Running' : 'Idle' }}"
                                  data-delivery-status="{{ $is_rejected ? 'rejected' : ($current_active_delivery->status ?? '') }}"
-                                 data-last-updated="{{ optional($driver_vehicle?->updated_at)?->diffForHumans() ?? 'N/A' }}">
+                                 data-location-at="{{ $driver->driver?->location_updated_at?->toIso8601String() }}"
+                                 data-last-updated="{{ $driver->driver?->location_updated_at?->diffForHumans() ?? 'Never' }}">
                                 <div class="d-flex w-100 justify-content-between">
                                     <h6 class="mb-1">{{ $driver_vehicle->name ?? null }}</h6>
                                     <div class="status">
@@ -598,7 +609,11 @@ div#search-container {
                                 </div>
                                 <p class="mb-1">Driver: {{ $driver->name }} ({{ $driver->phone }})</p>
                                 <p class="mb-1">Vehicle Number: {{ $driver_vehicle->vehicle_number ?? 'N/A' }}</p>
-                                <small>Last updated: <span class="update-time">{{ $driver->updated_at->diffForHumans() }}</span></small>
+                                {{-- Filled in by renderLocationFreshness(); the server value is the no-JS fallback. --}}
+                                <small class="location-freshness">
+                                    <span class="freshness-dot"></span>
+                                    Location: <span class="update-time">{{ $driver->driver?->location_updated_at?->diffForHumans() ?? 'never received' }}</span>
+                                </small>
                             </div>
                             @endforeach
 
@@ -1050,7 +1065,60 @@ div#search-container {
         
         // Zoom to fit all markers
         zoomToFitAllMarkers();
+        renderAllLocationFreshness();
     }
+
+    // ---- "Last seen" of each driver's GPS -------------------------------
+    // Ages are measured against the server clock (server_time from
+    // tracking.positions) so a wrong clock on the admin's PC doesn't matter.
+    const LOCATION_LIVE_SECONDS = 120;   // green: app is sending
+    const LOCATION_STALE_SECONDS = 900;  // amber up to 15 min, then red "no signal"
+    let serverClockOffsetMs = 0;         // server time minus browser time
+
+    function formatLocationAge(seconds) {
+        if (seconds < 60) return 'just now';
+        const m = Math.floor(seconds / 60);
+        if (m < 60) return m + ' min ago';
+        const h = Math.floor(m / 60);
+        if (h < 24) return h + ' hr ' + (m % 60) + ' min ago';
+        const d = Math.floor(h / 24);
+        return d + (d === 1 ? ' day ago' : ' days ago');
+    }
+
+    function renderLocationFreshness(item) {
+        const el = item.querySelector('.location-freshness');
+        const iso = item.dataset.locationAt;
+        let state = 'none';
+        let text = 'never received';
+
+        if (iso) {
+            const age = Math.max(0, Math.round((Date.now() + serverClockOffsetMs - new Date(iso).getTime()) / 1000));
+            text = formatLocationAge(age);
+            state = age <= LOCATION_LIVE_SECONDS ? 'live' : (age <= LOCATION_STALE_SECONDS ? 'stale' : 'none');
+            if (state === 'none') text += ' (no signal)';
+        }
+
+        item.dataset.lastUpdated = text;
+        item.dataset.locationState = state;
+        if (el) {
+            el.classList.remove('fresh-live', 'fresh-stale', 'fresh-none');
+            el.classList.add('fresh-' + state);
+            el.title = iso ? 'Last GPS position received at ' + new Date(iso).toLocaleString() : 'The app has never sent a position';
+            const t = el.querySelector('.update-time');
+            if (t) t.textContent = text;
+        }
+
+        // Fade the truck on the map when its position is old.
+        const marker = markers.find(m => m.title === item.dataset.name);
+        if (marker) marker.setOpacity(state === 'live' ? 1 : (state === 'stale' ? 0.7 : 0.4));
+    }
+
+    function renderAllLocationFreshness() {
+        document.querySelectorAll('.vehicle-item').forEach(renderLocationFreshness);
+    }
+
+    // Keep the "x min ago" text ticking between position polls.
+    setInterval(renderAllLocationFreshness, 15000);
 
     // Add a marker to the map
     function addMarker(position, vehicleData) {
@@ -2021,6 +2089,10 @@ div#search-container {
             if (!driversData || !driversData.response || !driversData.data || !driversData.data.drivers) {
                 throw new Error('Invalid driver position data');
             }
+
+            if (driversData.data.server_time) {
+                serverClockOffsetMs = new Date(driversData.data.server_time).getTime() - Date.now();
+            }
     
             // Update each driver's position
             driversData.data.drivers.forEach(driver => {
@@ -2033,7 +2105,8 @@ div#search-container {
                 vehicleItem.dataset.lat = driver.latitude;
                 vehicleItem.dataset.lng = driver.longitude;
                 vehicleItem.dataset.status = driver.ride_mode === 1 ? 'Online' : 'Offline';
-                vehicleItem.querySelector('.update-time').textContent = 'Just now';
+                vehicleItem.dataset.locationAt = driver.location_updated_at || '';
+                renderLocationFreshness(vehicleItem);
     
                 // Update the corresponding marker on the map
                 const marker = markers.find(m => m.title === vehicleItem.dataset.name);

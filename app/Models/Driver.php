@@ -39,11 +39,13 @@ class Driver extends Model implements HasMedia
         'ride_mode',
         'latitude',
         'longitude',
+        'location_updated_at',
     ];
 
     protected $casts = [
         'driving_license_verified_at' => 'datetime',
         'driving_license_verification_data' => 'array',
+        'location_updated_at' => 'datetime',
     ];
 
     /**

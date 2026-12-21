@@ -58,7 +58,7 @@ class TrackingController extends Controller implements HasMiddleware
         $companyId = auth()->user()->companyId();
 
         $query = Driver::query()
-            ->select(['user_id', 'company_id', 'latitude', 'longitude', 'ride_mode', 'updated_at'])
+            ->select(['user_id', 'company_id', 'latitude', 'longitude', 'ride_mode', 'updated_at', 'location_updated_at'])
             ->whereNotNull('latitude')
             ->whereNotNull('longitude');
 
@@ -69,12 +69,16 @@ class TrackingController extends Controller implements HasMiddleware
         return response()->json([
             'response' => true,
             'data' => [
+                // The page measures "last seen" against this, not the admin PC's clock.
+                'server_time' => now()->toIso8601String(),
                 'drivers' => $query->get()->map(fn ($d) => [
                     'driver_id'  => $d->user_id,
                     'latitude'   => (float) $d->latitude,
                     'longitude'  => (float) $d->longitude,
                     'ride_mode'  => (int) $d->ride_mode,
                     'updated_at' => optional($d->updated_at)->toIso8601String(),
+                    // When the app last sent a position (null = never).
+                    'location_updated_at' => optional($d->location_updated_at)->toIso8601String(),
                 ])->values(),
             ],
         ]);

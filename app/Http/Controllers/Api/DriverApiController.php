@@ -907,12 +907,71 @@ class DriverApiController extends Controller
     }
     
     
+    /** Shared by both location endpoints. speed is km/h; recorded_at is the
+     *  device time of the fix (ISO 8601), used when the app uploads points it
+     *  queued while offline. */
+    private const LOCATION_RULES = [
+        'latitude' => 'required|numeric|between:-90,90',
+        'longitude' => 'required|numeric|between:-180,180',
+        'speed' => 'nullable|numeric|min:0|max:300',
+        'recorded_at' => 'nullable|date',
+    ];
+
+    /**
+     * Save one GPS fix: always into the driver_locations history, and into the
+     * driver's live position only when it is not older than the one we have
+     * (so queued offline points never move the live marker backwards).
+     * A 0,0 fix is the phone's "no GPS yet" value and is ignored.
+     */
+    private function recordDriverLocation(Driver $driver, Request $request): void
+    {
+        $lat = (float) $request->latitude;
+        $lng = (float) $request->longitude;
+
+        if ($lat == 0.0 && $lng == 0.0) {
+            return;
+        }
+
+        $at = now();
+        if ($request->filled('recorded_at')) {
+            try {
+                $at = Carbon::parse($request->recorded_at)->setTimezone(config('app.timezone'));
+            } catch (\Throwable $e) {
+                $at = now();
+            }
+            // Wrong phone clocks: never in the future, never older than 7 days.
+            if ($at->isFuture() || $at->lt(now()->subDays(7))) {
+                $at = now();
+            }
+        }
+
+        // created_at = time of the fix, so reports place queued points correctly.
+        (new DriverLocation)->forceFill([
+            'driver_id' => $driver->id,
+            'vehicle_id' => $driver->vehicle_id,
+            'latitude' => $lat,
+            'longitude' => $lng,
+            'speed' => $request->filled('speed') ? (float) $request->speed : null,
+            'timestamp' => $at,
+            'created_at' => $at,
+        ])->save();
+
+        // A live ping (no recorded_at) always moves the marker. A queued point
+        // only does if it is newer than what we have; a stored time in the
+        // future (bad clock) never blocks updates.
+        $previous = $driver->location_updated_at;
+        $isLive = ! $request->filled('recorded_at');
+        if ($isLive || ! $previous || $previous->isFuture() || $at->gte($previous)) {
+            $driver->latitude = $lat;
+            $driver->longitude = $lng;
+            $driver->location_updated_at = $at;
+            $driver->save();
+        }
+    }
+
     public function update_driver_location(Request $request)
     {
-        $validator = Validator::make($request->all(), [
-            'latitude' => 'required|numeric',
-            'longitude' => 'required|numeric',
-        ]);
+        $validator = Validator::make($request->all(), self::LOCATION_RULES);
 
         if ($validator->fails()) {
             return response()->json(['response' => false, 'errors' => $validator->errors()], 422);
@@ -931,11 +990,7 @@ class DriverApiController extends Controller
             ['user_id' => $user->id],
             ['latitude' => $request->latitude, 'longitude' => $request->longitude]
         );
-        if (!$driver->wasRecentlyCreated) {
-            $driver->latitude = $request->latitude;
-            $driver->longitude = $request->longitude;
-            $driver->save();
-        }
+        $this->recordDriverLocation($driver, $request);
 
         return response()->json([
             'response' => true,
@@ -1503,10 +1558,7 @@ public function getAllBookingRequest(Request $request)
 
     public function update_current_location(Request $request)
     {
-        $validator = Validator::make($request->all(), [
-            'latitude' => 'required|numeric',
-            'longitude' => 'required|numeric',
-        ]);
+        $validator = Validator::make($request->all(), self::LOCATION_RULES);
 
         if ($validator->fails()) {
             return response()->json(['response' => false, 'errors' => $validator->errors()], 422);
@@ -1520,7 +1572,7 @@ public function getAllBookingRequest(Request $request)
                 'message' => 'Only drivers can update cureent location.',
             ], 403);
         }
-        
+
         $driver = Driver::where('user_id',$user->id)->first();
 
         if (!$driver) {
@@ -1530,19 +1582,7 @@ public function getAllBookingRequest(Request $request)
             ], 404);
         }
 
-        $driver->latitude = $request->latitude;
-        $driver->longitude = $request->longitude;
-        $driver->save();
-        
-        DriverLocation::create([
-            'driver_id' => $driver->id,
-            'vehicle_id' => null,
-            'latitude' => $request->latitude,
-            'longitude' => $request->longitude,
-            'speed' => null,
-            'timestamp' => now(),
-        ]);
-
+        $this->recordDriverLocation($driver, $request);
 
         return response()->json([
             'response' => true,
