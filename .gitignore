@@ -61,6 +61,23 @@ Thumbs.db
 /.phpunit.result.cache
 /.phpunit.cache
 .env.backup
-.env.production
 npm-debug.log
 yarn-error.log
+
+# Environment file: each machine / server keeps its own (contains secrets)
+
+# User uploads (served via the public/storage symlink)
+/public/storage
+/storage/app/public/*
+!/storage/app/public/.gitignore
+
+# Local backup copies of source files
+*backup.php
+*_backup.php
+*bavckup.php
+/app/Http/Controllers/Admin/CompanyWalletSettingsControllerold.php
+
+# Pest temp output
+/vendor/pestphp/pest/.temp/
+
+config.bat
