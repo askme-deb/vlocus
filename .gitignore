@@ -64,6 +64,7 @@ npm-debug.log
 yarn-error.log
 
 # Environment file: each machine / server keeps its own (contains secrets)
+.env
 
 # User uploads (served via the public/storage symlink)
 /public/storage
